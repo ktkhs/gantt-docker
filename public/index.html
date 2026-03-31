@@ -1,0 +1,2039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Team Gantt Chart</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --primary: #1877F2; --primary-light: #E7F3FF; --primary-dark: #166FE5;
+      --bg: #F0F2F5; --border: #CED0D4; --text: #1C1E21; --text-secondary: #65676B;
+      --success: #42B72A; --danger: #FA3E3E; --shadow: 0 1px 3px rgba(0,0,0,.1);
+    }
+    body { font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; font-size:14px; }
+
+    /* Login */
+    #login-screen { display:flex; align-items:center; justify-content:center; min-height:100vh; background:linear-gradient(135deg,#1877F2 0%,#1565C0 100%); }
+    .login-card { background:white; border-radius:20px; padding:52px 48px; width:420px; max-width:90vw; box-shadow:0 25px 60px rgba(0,0,0,.25); text-align:center; }
+    .login-logo { font-size:52px; margin-bottom:16px; color:var(--primary); }
+    .login-card h1 { font-size:26px; font-weight:800; color:var(--primary); margin-bottom:6px; }
+    .login-card p { color:var(--text-secondary); margin-bottom:36px; font-size:14px; }
+    .login-input { width:100%; padding:13px 16px; border:2px solid var(--border); border-radius:10px; font-size:15px; outline:none; margin-bottom:14px; transition:border-color .2s,box-shadow .2s; font-family:inherit; }
+    .login-input:focus { border-color:var(--primary); box-shadow:0 0 0 3px rgba(79,70,229,.1); }
+    .login-btn { width:100%; padding:13px; font-size:15px; font-weight:700; background:linear-gradient(135deg,#1877F2 0%,#1565C0 100%); color:white; border:none; border-radius:10px; cursor:pointer; transition:transform .15s,box-shadow .15s; font-family:inherit; }
+    .login-btn:hover { transform:translateY(-1px); box-shadow:0 8px 20px rgba(79,70,229,.4); }
+    .login-btn:disabled { opacity:.6; cursor:not-allowed; transform:none; }
+    .login-error { color:#EF4444; font-size:13px; margin-bottom:12px; min-height:18px; }
+    .login-switch { font-size:13px; color:var(--text-secondary); margin-top:16px; }
+    .login-switch a { color:var(--primary); cursor:pointer; font-weight:600; text-decoration:none; }
+    .login-switch a:hover { text-decoration:underline; }
+
+    /* App */
+    #app { display:none; flex-direction:column; min-height:100vh; }
+    header { background:white; border-bottom:1px solid var(--border); padding:0 24px; height:58px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:200; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+    .logo { font-size:18px; font-weight:800; background:linear-gradient(135deg,#1877F2 0%,#1565C0 100%); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+    .user-chip { display:flex; align-items:center; gap:7px; padding:6px 14px; background:var(--primary-light); border-radius:20px; }
+    .user-chip span { font-size:13px; font-weight:600; color:var(--primary); }
+    .main-layout { display:flex; flex:1; overflow:hidden; }
+
+    aside { width:250px; background:white; border-right:1px solid var(--border); padding:20px 14px; overflow-y:auto; flex-shrink:0; height:calc(100vh - 58px); position:sticky; top:58px; }
+    .sidebar-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; padding:0 4px; }
+    .sidebar-title { font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em; }
+    .project-item { padding:9px 12px; border-radius:9px; cursor:pointer; display:flex; align-items:center; gap:8px; margin-bottom:3px; transition:all .15s; }
+    .project-item:hover { background:var(--bg); }
+    .project-item.active { background:var(--primary-light); }
+    .project-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+    .project-name { font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; }
+    .project-item.active .project-name { color:var(--primary); font-weight:600; }
+    .project-count { font-size:11px; color:var(--text-secondary); background:var(--bg); padding:1px 7px; border-radius:10px; flex-shrink:0; }
+    .project-item.active .project-count { background:rgba(79,70,229,.15); color:var(--primary); }
+    .project-actions { display:flex; gap:2px; opacity:0; transition:opacity .15s; }
+    .project-item:hover .project-actions { opacity:1; }
+    .archive-section { margin-top:16px; border-top:1px solid var(--border); padding-top:12px; }
+    .archive-toggle { display:flex; align-items:center; gap:6px; width:100%; background:none; border:none; cursor:pointer; padding:4px; border-radius:6px; font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em; }
+    .archive-toggle:hover { background:var(--bg); }
+    .archive-toggle .arrow { transition:transform .2s; font-size:9px; }
+    .archive-toggle.open .arrow { transform:rotate(90deg); }
+    .archive-list { margin-top:6px; }
+    .project-item.archived-item { opacity:.7; }
+    .project-item.archived-item:hover { opacity:1; background:var(--bg); }
+    .archived-badge { font-size:9px; font-weight:700; background:#F3F4F6; color:#9CA3AF; border-radius:4px; padding:1px 5px; flex-shrink:0; }
+
+    main { flex:1; padding:24px; overflow:auto; }
+    .page-header { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:20px; gap:16px; }
+    .page-title { font-size:22px; font-weight:800; }
+    .page-subtitle { font-size:13px; color:var(--text-secondary); margin-top:3px; }
+
+    .btn { padding:8px 15px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; border:none; transition:all .15s; display:inline-flex; align-items:center; gap:5px; font-family:inherit; white-space:nowrap; }
+    .btn-primary { background:var(--primary); color:white; }
+    .btn-primary:hover { background:var(--primary-dark); }
+    .btn-secondary { background:white; color:var(--text); border:1.5px solid var(--border); }
+    .btn-secondary:hover { background:var(--bg); }
+    .btn-ghost { background:transparent; color:var(--text-secondary); border:none; padding:5px 8px; border-radius:6px; }
+    .btn-ghost:hover { background:var(--bg); color:var(--text); }
+    .btn-sm { padding:5px 10px; font-size:12px; border-radius:6px; }
+    .btn-xs { padding:2px 7px; font-size:11px; border-radius:5px; }
+
+    .view-toggle { display:flex; gap:3px; background:var(--bg); border-radius:9px; padding:3px; }
+    .view-btn { padding:6px 14px; border-radius:7px; font-size:12px; font-weight:600; cursor:pointer; border:none; background:transparent; color:var(--text-secondary); transition:all .15s; font-family:inherit; }
+    .view-btn.active { background:white; color:var(--primary); box-shadow:var(--shadow); }
+
+    .summary-cards { display:flex; gap:12px; margin-bottom:20px; overflow:hidden; max-height:200px; transition:max-height .25s ease, opacity .25s ease, margin-bottom .25s ease; }
+    .summary-cards.collapsed { max-height:0; opacity:0; margin-bottom:0; pointer-events:none; }
+    .summary-toggle-btn { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--text-secondary);background:none;border:1px solid var(--border);border-radius:6px;padding:2px 8px;cursor:pointer;transition:all .15s;margin-left:8px;vertical-align:middle; }
+    .summary-toggle-btn:hover { border-color:var(--primary);color:var(--primary); }
+    .summary-card { flex:1; background:white; border-radius:10px; padding:14px 16px; border:1px solid var(--border); box-shadow:var(--shadow); }
+    .summary-card-label { font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px; }
+    .summary-card-value { font-size:24px; font-weight:800; }
+    .progress-outer { height:8px; background:var(--bg); border-radius:4px; overflow:hidden; }
+    .progress-inner { height:100%; border-radius:4px; background:var(--primary); transition:width .3s; }
+
+    .gantt-wrapper { background:white; border-radius:12px; border:1px solid var(--border); overflow:hidden; box-shadow:0 4px 12px rgba(0,0,0,.08); }
+    .gantt-row { display:flex; border-bottom:1px solid #F3F4F6; min-height:50px; align-items:stretch; transition:background .1s; }
+    .gantt-row:last-child { border-bottom:none; }
+    .gantt-row:hover { background:#FAFBFF; }
+    /* Child rows styling */
+    .gantt-row.depth-1 { background:#FAFBFD; min-height:42px; }
+    .gantt-row.depth-1:hover { background:#F5F7FF; }
+
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:1000; backdrop-filter:blur(2px); }
+    .modal { background:white; border-radius:18px; width:520px; max-width:92vw; max-height:90vh; overflow-y:auto; box-shadow:0 30px 60px rgba(0,0,0,.2); animation:modalIn .2s ease; }
+    @keyframes modalIn { from{opacity:0;transform:scale(.95) translateY(-10px)} to{opacity:1;transform:scale(1) translateY(0)} }
+    .modal-header { padding:24px 24px 0; display:flex; align-items:center; justify-content:space-between; }
+    .modal-title { font-size:18px; font-weight:800; }
+    .modal-body { padding:20px 24px; }
+    .modal-footer { padding:0 24px 24px; display:flex; gap:8px; justify-content:flex-end; }
+    .form-group { margin-bottom:18px; }
+    .form-label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
+    .form-input { width:100%; padding:10px 13px; border:1.5px solid var(--border); border-radius:9px; font-size:14px; outline:none; transition:border-color .2s,box-shadow .2s; font-family:inherit; color:var(--text); }
+    .form-input:focus { border-color:var(--primary); box-shadow:0 0 0 3px rgba(79,70,229,.1); }
+    .memo-textarea { resize:vertical; min-height:80px; line-height:1.5; }
+    .memo-icon { color:var(--primary); font-size:12px; opacity:.75; cursor:pointer; margin-left:4px; vertical-align:middle; }
+    .memo-tooltip { position:absolute; background:var(--text); color:#fff; font-size:12px; padding:6px 10px; border-radius:7px; max-width:260px; white-space:pre-wrap; word-break:break-word; z-index:9999; pointer-events:none; line-height:1.4; box-shadow:0 4px 12px rgba(0,0,0,.2); }
+    .type-badge-employee { display:inline-block;background:#DCFCE7;color:#166534;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px; }
+    .type-badge-partner  { display:inline-block;background:#FEF3C7;color:#92400E;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px; }
+    .member-pill { padding:4px 12px;border-radius:20px;border:1.5px solid var(--border);background:white;color:var(--text);font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap; }
+    .member-pill:hover { border-color:var(--primary);color:var(--primary); }
+    .member-pill.active { border-color:var(--primary);background:var(--primary);color:white; }
+    .visibility-toggle { display:flex;gap:8px;margin-top:6px; }
+    .visibility-toggle label { display:flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid var(--border);border-radius:9px;cursor:pointer;font-size:13px;font-weight:500;transition:all .15s;flex:1;justify-content:center; }
+    .visibility-toggle label:has(input:checked) { border-color:var(--primary);background:#EFF6FF;color:var(--primary); }
+    .visibility-toggle input[type=radio] { accent-color:var(--primary); }
+    .form-row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    input[type="range"] { width:100%; accent-color:var(--primary); cursor:pointer; }
+
+    .avatar { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; color:white; flex-shrink:0; }
+
+    .badge { padding:3px 9px; border-radius:20px; font-size:11px; font-weight:600; }
+    .badge-not-started { background:#F3F4F6; color:#6B7280; }
+    .badge-in-progress { background:#EEF2FF; color:var(--primary); }
+    .badge-done { background:#ECFDF5; color:#059669; }
+
+    .task-table { width:100%; border-collapse:collapse; }
+    .task-table th { padding:10px 16px; text-align:left; font-size:11px; font-weight:700; color:var(--text-secondary); background:#F9FAFB; border-bottom:2px solid var(--border); text-transform:uppercase; letter-spacing:.04em; }
+    .task-table td { padding:11px 16px; border-bottom:1px solid #F3F4F6; vertical-align:middle; }
+    .task-table tr:last-child td { border-bottom:none; }
+    .task-table tr:hover td { background:#FAFAFA; }
+    /* Child rows in table */
+    .task-table tr.child-row td { background:#FAFBFD; font-size:13px; }
+    .task-table tr.child-row:hover td { background:#F5F7FF; }
+    .task-table tr.child-row td:first-child { padding-left:40px; }
+
+    .empty-state { text-align:center; padding:70px 20px; color:var(--text-secondary); }
+    .empty-state .empty-icon { font-size:56px; margin-bottom:14px; }
+    .empty-state h3 { font-size:17px; font-weight:700; color:var(--text); margin-bottom:6px; }
+
+    /* Drag */
+    .drag-handle { cursor:grab; color:#C4C4C4; font-size:14px; padding:0 3px; flex-shrink:0; user-select:none; letter-spacing:-1px; transition:color .15s; }
+    .drag-handle:hover { color:#9CA3AF; }
+    .drag-handle:active { cursor:grabbing; }
+    .gantt-bar { cursor:grab; position:absolute; border-radius:7px; z-index:6; }
+    .gantt-bar:active { cursor:grabbing; }
+    .gantt-bar-inner { width:100%; height:100%; border-radius:7px; overflow:hidden; position:relative; }
+    .resize-handle { position:absolute; right:0; top:0; bottom:0; width:10px; cursor:ew-resize; z-index:10; border-radius:0 7px 7px 0; }
+    body.dragging-active { user-select:none; }
+
+    /* Collapse toggle */
+    .collapse-btn { cursor:pointer; font-size:11px; width:18px; height:18px; display:flex; align-items:center; justify-content:center; border-radius:4px; flex-shrink:0; color:var(--text-secondary); border:none; background:transparent; transition:all .15s; padding:0; }
+    .collapse-btn:hover { background:var(--bg); color:var(--text); }
+
+    /* Child task indicator line */
+    .child-indent { display:flex; align-items:center; flex-shrink:0; }
+    .child-line { width:16px; height:100%; border-left:2px solid #E5E7EB; border-bottom:2px solid #E5E7EB; border-radius:0 0 0 4px; margin-left:8px; }
+
+    /* Summary bar for parent with children */
+    .summary-bar { border-radius:4px; position:absolute; z-index:5; }
+
+    /* Drag overlays */
+    #drag-ghost { position:fixed; pointer-events:none; z-index:9999; background:white; border:2px solid var(--primary); border-radius:8px; padding:6px 12px; font-weight:600; font-size:12px; box-shadow:0 8px 25px rgba(79,70,229,.3); display:none; white-space:nowrap; color:var(--primary); }
+    #drag-indicator { position:fixed; height:3px; background:var(--primary); border-radius:2px; pointer-events:none; z-index:9998; display:none; }
+    #drag-indicator::before { content:''; position:absolute; left:-4px; top:-3px; width:10px; height:10px; border-radius:50%; background:var(--primary); }
+    #drag-tooltip { position:fixed; background:#1F2937; color:white; padding:6px 10px; border-radius:7px; font-size:12px; font-weight:600; pointer-events:none; z-index:9999; display:none; white-space:nowrap; }
+
+    ::-webkit-scrollbar { width:5px; height:5px; }
+    ::-webkit-scrollbar-track { background:transparent; }
+    ::-webkit-scrollbar-thumb { background:#D1D5DB; border-radius:3px; }
+
+    /* Overview button */
+    .overview-btn { background:white; color:var(--text); border:1.5px solid var(--border); font-size:13px; padding:6px 14px; border-radius:8px; }
+    .overview-btn:hover { background:var(--bg); }
+    .overview-btn.active { background:linear-gradient(135deg,#1877F2 0%,#1565C0 100%); color:white; border-color:transparent; }
+
+    /* Admin */
+    .admin-btn { background:white; color:#D97706; border:1.5px solid #FDE68A; font-size:13px; padding:6px 14px; border-radius:8px; }
+    .admin-btn:hover { background:#FFFBEB; }
+    .admin-badge { display:inline-flex; align-items:center; font-size:10px; font-weight:700; background:linear-gradient(135deg,#F59E0B,#D97706); color:white; border-radius:4px; padding:1px 6px; margin-left:4px; letter-spacing:.03em; }
+    .user-table { width:100%; border-collapse:collapse; font-size:13px; }
+    .user-table th { text-align:left; padding:9px 12px; font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em; border-bottom:2px solid var(--border); background:var(--bg); }
+    .user-table td { padding:11px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
+    .user-table tr:last-child td { border-bottom:none; }
+    .user-table tr:hover td { background:#FAFBFF; }
+    .temp-pw-box { background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px; padding:14px 16px; margin-top:14px; }
+    .temp-pw-box .temp-pw-label { font-size:12px; color:#059669; font-weight:700; margin-bottom:4px; }
+    .temp-pw-box .temp-pw-value { font-size:20px; font-weight:800; letter-spacing:.12em; color:#065F46; font-family:monospace; }
+
+    /* Overview specific */
+    .overview-row { display:flex; border-bottom:1px solid #F0F0F0; min-height:52px; align-items:stretch; cursor:pointer; transition:background .12s; }
+    .overview-row:hover { background:#F5F7FF; }
+    .overview-row:last-child { border-bottom:none; }
+    .overview-stat-card { flex:1; background:white; border-radius:10px; padding:16px 20px; border:1px solid var(--border); box-shadow:var(--shadow); text-align:center; }
+    .overview-stat-val  { font-size:28px; font-weight:800; margin-bottom:4px; }
+    .overview-stat-lbl  { font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.04em; }
+    .overview-stat-sub  { font-size:11px; color:var(--text-secondary); margin-top:3px; }
+    .overview-empty     { text-align:center; padding:60px 20px; color:var(--text-secondary); }
+  </style>
+</head>
+<body>
+
+<div id="login-screen">
+  <div class="login-card">
+    <div class="login-logo"><i class="bi bi-bar-chart-line-fill"></i></div>
+    <h1>Team Gantt Chart</h1>
+    <p id="login-subtitle">Sign in with your username and password</p>
+    <input type="text" class="login-input" id="username-input" placeholder="Username" maxlength="30" autofocus autocomplete="username">
+    <input type="password" class="login-input" id="password-input" placeholder="Password" autocomplete="current-password">
+    <input type="password" class="login-input" id="password-confirm-input" placeholder="Confirm Password" autocomplete="new-password" style="display:none;">
+    <div class="login-error" id="login-error"></div>
+    <button class="login-btn" id="login-btn" onclick="login()">Sign In →</button>
+    <div class="login-switch">
+      Don't have an account? <a onclick="toggleLoginMode()">Sign Up</a>
+    </div>
+  </div>
+</div>
+
+<div id="app">
+  <header>
+    <span class="logo"><i class="bi bi-bar-chart-line-fill"></i> Gantt Chart</span>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="btn overview-btn" id="overview-btn" onclick="toggleOverview()" title="View all project progress">
+        <i class="bi bi-layers-fill"></i> Overview
+      </button>
+      <button class="btn admin-btn" id="admin-btn" onclick="openAdminPanel()" style="display:none;" title="User Management"><i class="bi bi-gear-fill"></i> Admin</button>
+      <div class="user-chip"><span><i class="bi bi-person-fill"></i> <span id="header-username"></span><span id="admin-chip" class="admin-badge" style="display:none;">ADMIN</span><span id="partner-chip" style="display:none;margin-left:5px;background:#F59E0B;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;">Partner</span></span></div>
+      <button class="btn btn-secondary btn-sm" onclick="logout()"><i class="bi bi-box-arrow-right"></i> Logout</button>
+    </div>
+  </header>
+  <div class="main-layout">
+    <aside>
+      <div class="sidebar-header">
+        <span class="sidebar-title">Projects</span>
+        <button class="btn btn-primary btn-sm" onclick="openProjectModal()"><i class="bi bi-plus-lg"></i></button>
+      </div>
+      <div id="project-list"></div>
+    </aside>
+    <main id="main-area">
+      <div class="empty-state"><div class="empty-icon"><i class="bi bi-clipboard3" style="font-size:48px;color:#CED0D4;"></i></div><h3>Select a project</h3></div>
+    </main>
+  </div>
+</div>
+
+<!-- Project Modal -->
+<div id="project-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeProjectModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="project-modal-title">New Project</span>
+      <button class="btn btn-ghost" onclick="closeProjectModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Project Name <span style="color:#EF4444">*</span></label>
+        <input class="form-input" id="project-name-input" placeholder="e.g. Website Redesign" maxlength="60">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Theme Color</label>
+        <div id="color-picker" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label"><i class="bi bi-eye"></i> Visibility</label>
+        <div class="visibility-toggle">
+          <label><input type="radio" name="proj-visibility" value="all" checked> <i class="bi bi-people-fill"></i> Everyone</label>
+          <label><input type="radio" name="proj-visibility" value="employee_only"> <i class="bi bi-building"></i> Employees Only</label>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label"><i class="bi bi-sticky"></i> Notes</label>
+        <textarea class="form-input memo-textarea" id="project-memo-input" placeholder="Enter notes or additional information..." rows="4"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeProjectModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveProject()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- Task Modal -->
+<div id="task-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeTaskModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="task-modal-title">Add Task</span>
+      <button class="btn btn-ghost" onclick="closeTaskModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <!-- parent badge shown for child tasks -->
+      <div id="parent-badge" style="display:none;margin-bottom:16px;padding:8px 12px;background:#F0F4FF;border-radius:8px;font-size:12px;color:var(--primary);font-weight:600;">
+        <i class="bi bi-diagram-3"></i> Subtask of <span id="parent-badge-name"></span>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Task Name <span style="color:#EF4444">*</span></label>
+        <input class="form-input" id="task-name-input" placeholder="e.g. Create design draft" maxlength="60">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Assignee <span style="color:#EF4444;font-size:12px;">*</span></label>
+        <select class="form-input" id="task-assignee-input">
+          <option value="">— Unassigned —</option>
+        </select>
+        <div id="task-assignee-error" style="display:none;color:#EF4444;font-size:12px;margin-top:4px;"><i class="bi bi-exclamation-circle-fill"></i> Please select an assignee</div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Start Date <span style="color:#EF4444">*</span></label>
+          <input class="form-input" type="date" id="task-start-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label">End Date <span style="color:#EF4444">*</span></label>
+          <input class="form-input" type="date" id="task-end-input">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Progress: <span id="progress-display" style="color:var(--primary);font-weight:800;">0</span>%</label>
+        <input type="range" id="task-progress-input" min="0" max="100" step="25" value="0"
+          oninput="document.getElementById('progress-display').textContent=this.value;document.getElementById('modal-progress-bar').style.width=this.value+'%'">
+        <div style="display:flex;justify-content:space-between;font-size:10px;color:#9CA3AF;margin-top:2px;padding:0 2px;">
+          <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+        </div>
+        <div class="progress-outer" style="margin-top:4px;"><div class="progress-inner" id="modal-progress-bar" style="width:0%"></div></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label"><i class="bi bi-sticky"></i> Notes</label>
+        <textarea class="form-input memo-textarea" id="task-memo-input" placeholder="Enter notes or additional information..." rows="4"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeTaskModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveTask()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="drag-ghost">⠿ Task</div>
+<div id="drag-indicator"></div>
+<div id="drag-tooltip"></div>
+
+<!-- Admin Modal -->
+<div id="admin-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeAdminPanel()">
+  <div class="modal" style="width:680px;max-width:95vw;">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title"><i class="bi bi-gear-fill"></i> User Management</div>
+        <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">Manage registered users, delete accounts, or reset passwords</div>
+      </div>
+      <button class="btn btn-ghost" onclick="closeAdminPanel()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="admin-panel-content">
+        <div style="text-align:center;padding:30px;color:var(--text-secondary);">Loading...</div>
+      </div>
+      <!-- パスワードリセット結果表示エリア -->
+      <div id="admin-pw-result" style="display:none;" class="temp-pw-box">
+        <div class="temp-pw-label"><i class="bi bi-key-fill"></i> Temporary password has been set (please notify this user)</div>
+        <div class="temp-pw-value" id="admin-pw-value"></div>
+        <div style="font-size:11px;color:#059669;margin-top:6px;">Please ask the user to change their password after next login</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeAdminPanel()">Close</button>
+      <button class="btn btn-primary" onclick="loadAdminUsers()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ================================================================
+// Constants
+// ================================================================
+const PROJECT_COLORS = ['#4F46E5','#7C3AED','#DB2777','#DC2626','#D97706','#059669','#0284C7','#0891B2'];
+const TASK_COLORS    = ['#4F46E5','#7C3AED','#DB2777','#DC2626','#D97706','#059669','#0284C7','#0891B2','#EA580C','#65A30D'];
+
+// ================================================================
+// State
+// ================================================================
+let currentUser         = null;
+let isAdmin             = false;
+let userType            = 'employee'; // 'employee' | 'partner'
+let userList            = []; // { id, username, user_type }[]
+let currentProjectId    = null;
+let editingTaskId       = null;
+let editingProjectId    = null;
+let currentParentId     = null;   // set when adding/editing a child task
+let currentView         = 'gantt';
+let selectedProjectColor = PROJECT_COLORS[0];
+let selectedTaskColor    = TASK_COLORS[0];
+let ganttMeta  = null;
+let dragState  = null;
+let showOverview       = false;           // 全体概要モード
+let overviewSubView    = 'project';       // 'project' | 'member'
+let overviewMemberFilter  = null;          // null = 全員, string = 特定メンバー名
+let projectMemberFilter   = null;          // プロジェクト内担当者フィルター
+let summaryCardsOpen      = false;         // サマリーカードの開閉状態
+const collapsedTasks = new Set();  // IDs of collapsed parent tasks
+
+// ================================================================
+// Storage (API + メモリキャッシュ)
+// ================================================================
+let authToken = null;
+let appData   = { projects: [] };
+
+function loadData() {
+  return appData;
+}
+function saveData(d) {
+  appData = d;
+  syncToServer(d);
+}
+async function syncToServer(d) {
+  if (!authToken) return;
+  try {
+    await fetch('/api/data', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
+      body: JSON.stringify(d)
+    });
+  } catch (e) {
+    console.warn('[sync] サーバーへの保存に失敗しました', e);
+  }
+}
+
+// ================================================================
+// Auth
+// ================================================================
+let loginMode = 'login'; // 'login' | 'register'
+function toggleLoginMode() {
+  loginMode = loginMode === 'login' ? 'register' : 'login';
+  const isReg = loginMode === 'register';
+  document.getElementById('login-subtitle').textContent = isReg ? 'Create a new account' : 'Sign in with your username and password';
+  document.getElementById('login-btn').textContent = isReg ? 'Sign Up →' : 'Sign In →';
+  document.getElementById('password-confirm-input').style.display = isReg ? 'block' : 'none';
+  document.getElementById('password-input').autocomplete = isReg ? 'new-password' : 'current-password';
+  document.querySelector('.login-switch').innerHTML = isReg
+    ? 'Already have an account? <a onclick="toggleLoginMode()">Sign In</a>'
+    : 'Don\'t have an account? <a onclick="toggleLoginMode()">Sign Up</a>';
+  document.getElementById('login-error').textContent = '';
+}
+function setLoginError(msg) {
+  document.getElementById('login-error').textContent = msg;
+  shake(document.getElementById('login-btn'));
+}
+async function login() {
+  const username = document.getElementById('username-input').value.trim();
+  const password = document.getElementById('password-input').value;
+  const confirm  = document.getElementById('password-confirm-input').value;
+  if (!username) { shake(document.getElementById('username-input')); return; }
+  if (!password) { shake(document.getElementById('password-input')); return; }
+  if (loginMode === 'register' && password !== confirm) { setLoginError('Passwords do not match'); return; }
+
+  const btn = document.getElementById('login-btn');
+  btn.disabled = true;
+  btn.textContent = 'Processing...';
+  document.getElementById('login-error').textContent = '';
+
+  const endpoint = loginMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setLoginError(json.error || 'An error occurred');
+      btn.disabled = false;
+      btn.textContent = loginMode === 'register' ? 'Sign Up →' : 'Log In →';
+      return;
+    }
+    authToken   = json.token;
+    appData     = json.data || { projects: [] };
+    currentUser = json.username;
+    isAdmin     = json.isAdmin || false;
+    userType    = json.userType || 'employee';
+    // セッションを localStorage に保存（リロード後も維持）
+    localStorage.setItem('gantt_token', authToken);
+    localStorage.setItem('gantt_user', JSON.stringify({ username: currentUser, isAdmin, userType }));
+    startApp();
+  } catch (e) {
+    setLoginError('Unable to connect to server');
+    btn.disabled = false;
+    btn.textContent = loginMode === 'register' ? 'Sign Up →' : 'Log In →';
+  }
+}
+function logout() {
+  if (!confirm('Are you sure you want to logout?')) return;
+  localStorage.removeItem('gantt_token');
+  localStorage.removeItem('gantt_user');
+  authToken = null; appData = { projects: [] };
+  currentUser = null; isAdmin = false; currentProjectId = null;
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('password-input').value = '';
+  document.getElementById('username-input').value = '';
+  document.getElementById('login-btn').disabled = false;
+  document.getElementById('login-btn').textContent = 'Log In →';
+  document.getElementById('admin-btn').style.display = 'none';
+  document.getElementById('admin-chip').style.display = 'none';
+}
+function shake(el) { el.style.borderColor='#EF4444'; setTimeout(()=>el.style.borderColor='',1500); }
+
+// ================================================================
+// App
+// ================================================================
+async function startApp() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  document.getElementById('header-username').textContent = currentUser;
+  document.getElementById('admin-btn').style.display   = isAdmin ? '' : 'none';
+  document.getElementById('admin-chip').style.display  = isAdmin ? '' : 'none';
+  const partnerChip = document.getElementById('partner-chip');
+  if (partnerChip) partnerChip.style.display = userType === 'partner' ? '' : 'none';
+  // ユーザー一覧を取得（担当者選択に使用）
+  try {
+    const res = await fetch('/api/users', { headers: { Authorization: `Bearer ${authToken}` } });
+    if (res.ok) userList = await res.json();
+  } catch(e) { /* ignore */ }
+  renderAll();
+}
+
+// ================================================================
+// Overview toggle
+// ================================================================
+function toggleOverview() {
+  showOverview = !showOverview;
+  const btn = document.getElementById('overview-btn');
+  if (showOverview) {
+    btn.classList.add('active');
+    renderOverviewPage();
+  } else {
+    btn.classList.remove('active');
+    renderMain();
+  }
+}
+function switchOverviewSub(v) {
+  overviewSubView = v;
+  renderOverviewPage();
+}
+function setMemberFilter(name) {
+  overviewMemberFilter = name;
+  renderOverviewPage();
+}
+function setProjectMemberFilter(name) {
+  projectMemberFilter = name || null;
+  renderMain();
+}
+function toggleSummaryCards() {
+  summaryCardsOpen = !summaryCardsOpen;
+  const cards = document.getElementById('summary-cards');
+  const icon  = document.getElementById('summary-toggle-icon');
+  if (cards) cards.classList.toggle('collapsed', !summaryCardsOpen);
+  if (icon)  icon.className = `bi bi-chevron-${summaryCardsOpen ? 'up' : 'down'}`;
+}
+function renderAll() { renderSidebar(); renderMain(); }
+
+// ================================================================
+// Task helpers (recursive)
+// ================================================================
+// Find a task by id anywhere in the tree
+function findTask(tasks, id) {
+  for (const t of tasks) {
+    if (t.id === id) return t;
+    if (t.children && t.children.length) {
+      const f = findTask(t.children, id);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+
+// Find parent task id of a given task id
+function findParentId(tasks, childId, parentId=null) {
+  for (const t of tasks) {
+    if (t.id === childId) return parentId;
+    if (t.children && t.children.length) {
+      const r = findParentId(t.children, childId, t.id);
+      if (r !== undefined) return r;
+    }
+  }
+  return undefined;
+}
+
+// Effective progress: if has children, avg of children
+function effectiveProgress(task) {
+  if (!task.children || !task.children.length) return task.progress;
+  return Math.round(task.children.reduce((s,c)=>s+c.progress,0)/task.children.length);
+}
+
+// Collect all dates (including children) for range calculation
+function collectAllDates(tasks) {
+  const d = [];
+  function walk(list) {
+    list.forEach(t=>{
+      d.push(t.startDate, t.endDate);
+      if (t.children && t.children.length) walk(t.children);
+    });
+  }
+  walk(tasks);
+  return d;
+}
+
+// Count all tasks including children
+function countAllTasks(tasks) {
+  let n = 0;
+  tasks.forEach(t=>{ n++; if(t.children) n+=countAllTasks(t.children); });
+  return n;
+}
+
+// Build flat row list with depth and parentId info
+function buildRows(tasks, depth=0, parentId=null) {
+  const rows = [];
+  tasks.forEach(task=>{
+    rows.push({ task, depth, parentId });
+    if (task.children && task.children.length && !collapsedTasks.has(task.id)) {
+      rows.push(...buildRows(task.children, depth+1, task.id));
+    }
+  });
+  return rows;
+}
+
+// ================================================================
+// Project CRUD
+// ================================================================
+function openProjectModal(id=null) {
+  editingProjectId = id;
+  const data = loadData();
+  const proj = id ? data.projects.find(p=>p.id===id) : null;
+  document.getElementById('project-modal-title').textContent = proj ? 'Edit Project' : 'New Project';
+  document.getElementById('project-name-input').value = proj ? proj.name : '';
+  document.getElementById('project-memo-input').value = proj ? (proj.memo||'') : '';
+  const vis = proj ? (proj.visibility || 'all') : 'all';
+  document.querySelectorAll('input[name="proj-visibility"]').forEach(r => r.checked = (r.value === vis));
+  selectedProjectColor = proj ? proj.color : PROJECT_COLORS[0];
+  renderColorPicker('color-picker', PROJECT_COLORS, selectedProjectColor, 'project');
+  document.getElementById('project-modal').style.display = 'flex';
+  setTimeout(()=>document.getElementById('project-name-input').focus(), 80);
+}
+function closeProjectModal() { document.getElementById('project-modal').style.display='none'; editingProjectId=null; }
+function saveProject() {
+  const name = document.getElementById('project-name-input').value.trim();
+  if (!name) { shake(document.getElementById('project-name-input')); return; }
+  const memo = document.getElementById('project-memo-input').value.trim();
+  const visibility = document.querySelector('input[name="proj-visibility"]:checked')?.value || 'all';
+  const data = loadData();
+  if (editingProjectId) {
+    const p = data.projects.find(p=>p.id===editingProjectId);
+    if (p) { p.name=name; p.color=selectedProjectColor; p.memo=memo; p.visibility=visibility; }
+  } else {
+    const np = { id:uid(), name, color:selectedProjectColor, memo, visibility, tasks:[], createdAt:now() };
+    data.projects.push(np);
+    currentProjectId = np.id;
+  }
+  saveData(data); closeProjectModal(); renderAll();
+}
+function deleteProject(id) {
+  if (!confirm('Are you sure you want to delete this project? This action cannot be undone. All tasks will be deleted.')) return;
+  const data = loadData();
+  data.projects = data.projects.filter(p=>p.id!==id);
+  saveData(data);
+  if (currentProjectId===id) currentProjectId=null;
+  renderAll();
+}
+function archiveProject(id) {
+  if (!confirm('Archive this project? You can restore it later from the sidebar.')) return;
+  const data = loadData();
+  const proj = data.projects.find(p=>p.id===id);
+  if (proj) proj.archived = true;
+  saveData(data);
+  if (currentProjectId===id) currentProjectId=null;
+  renderAll();
+}
+function restoreProject(id) {
+  const data = loadData();
+  const proj = data.projects.find(p=>p.id===id);
+  if (proj) proj.archived = false;
+  saveData(data);
+  renderAll();
+}
+function duplicateProject(id) {
+  const data = loadData();
+  const src = data.projects.find(p=>p.id===id);
+  if (!src) return;
+  function deepCloneTasks(tasks) {
+    return tasks.map(t=>({
+      ...t,
+      id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2),
+      progress: 0,
+      children: t.children ? deepCloneTasks(t.children) : []
+    }));
+  }
+  const copy = {
+    ...src,
+    id: 'proj_' + Date.now(),
+    name: src.name + ' (Copy)',
+    archived: false,
+    tasks: deepCloneTasks(src.tasks)
+  };
+  data.projects.push(copy);
+  saveData(data);
+  currentProjectId = copy.id;
+  if (showOverview) { showOverview = false; document.getElementById('overview-btn').classList.remove('active'); }
+  renderAll();
+}
+let archiveOpen = false;
+function toggleArchiveSection() {
+  archiveOpen = !archiveOpen;
+  const list = document.getElementById('archive-list');
+  const btn  = document.getElementById('archive-toggle-btn');
+  if (!list || !btn) return;
+  list.style.display = archiveOpen ? 'block' : 'none';
+  btn.classList.toggle('open', archiveOpen);
+}
+function selectProject(id) {
+  currentProjectId = id;
+  projectMemberFilter = null; // Reset filter when switching projects
+  if (showOverview) {
+    showOverview = false;
+    document.getElementById('overview-btn').classList.remove('active');
+  }
+  renderAll();
+}
+
+// ================================================================
+// Task CRUD
+// ================================================================
+function openTaskModal(taskId=null, parentId=null) {
+  editingTaskId   = taskId;
+  currentParentId = parentId;
+
+  const data = loadData();
+  const proj = data.projects.find(p=>p.id===currentProjectId);
+  // Find the task itself (could be parent or child)
+  const task = taskId && proj ? findTask(proj.tasks, taskId) : null;
+  // Find parent task info (for badge display)
+  const parentTask = parentId && proj ? findTask(proj.tasks, parentId) : null;
+
+  // Title
+  let title = 'Add Task';
+  if (task && parentId) title = 'Edit Subtask';
+  else if (task) title = 'Edit Task';
+  else if (parentId) title = 'Add Subtask';
+  document.getElementById('task-modal-title').textContent = title;
+
+  // Parent badge
+  const badge = document.getElementById('parent-badge');
+  const badgeName = document.getElementById('parent-badge-name');
+  if (parentTask) { badge.style.display='block'; badgeName.textContent=parentTask.name; }
+  else badge.style.display='none';
+
+  // Fields
+  document.getElementById('task-name-input').value = task ? task.name : '';
+  // Generate assignee select options from userList
+  const assigneeSel = document.getElementById('task-assignee-input');
+  assigneeSel.innerHTML = '<option value="">— Unassigned —</option>' +
+    userList.map(u => `<option value="${u.username}">${u.username}${u.user_type==='partner'?' (Partner)':''}</option>`).join('');
+  assigneeSel.value = task ? (task.assignee||'') : '';
+  document.getElementById('task-memo-input').value = task ? (task.memo||'') : '';
+
+  // Default dates: parent's dates if adding child, else today/+7
+  const today = toDateStr(new Date());
+  const week  = toDateStr(new Date(Date.now()+7*86400000));
+  document.getElementById('task-start-input').value = task ? task.startDate : (parentTask ? parentTask.startDate : today);
+  document.getElementById('task-end-input').value   = task ? task.endDate   : (parentTask ? parentTask.endDate   : week);
+
+  const prog = task ? task.progress : 0;
+  document.getElementById('task-progress-input').value = prog;
+  document.getElementById('progress-display').textContent = prog;
+  document.getElementById('modal-progress-bar').style.width = prog+'%';
+
+  // Color: Auto-assigned (user cannot select)
+  if (task) selectedTaskColor = task.color;
+  else if (parentTask) selectedTaskColor = parentTask.color;
+  else if (proj) selectedTaskColor = TASK_COLORS[proj.tasks.length % TASK_COLORS.length];
+  else selectedTaskColor = TASK_COLORS[0];
+
+  document.getElementById('task-modal').style.display = 'flex';
+  setTimeout(()=>document.getElementById('task-name-input').focus(), 80);
+}
+function closeTaskModal() {
+  document.getElementById('task-modal').style.display='none';
+  document.getElementById('task-assignee-error').style.display='none';
+  editingTaskId=null; currentParentId=null;
+}
+function saveTask() {
+  const name     = document.getElementById('task-name-input').value.trim();
+  const assignee = document.getElementById('task-assignee-input').value.trim();
+  const start    = document.getElementById('task-start-input').value;
+  const end      = document.getElementById('task-end-input').value;
+  const progress = parseInt(document.getElementById('task-progress-input').value);
+  const memo     = document.getElementById('task-memo-input').value.trim();
+  const assigneeError = document.getElementById('task-assignee-error');
+  if (!name)     { shake(document.getElementById('task-name-input')); return; }
+  if (!assignee) {
+    assigneeError.style.display = 'block';
+    shake(document.getElementById('task-assignee-input'));
+    return;
+  } else {
+    assigneeError.style.display = 'none';
+  }
+  if (!start) { shake(document.getElementById('task-start-input')); return; }
+  if (!end)   { shake(document.getElementById('task-end-input')); return; }
+  if (start > end) { alert('End date must be on or after start date'); return; }
+
+  const data = loadData();
+  const proj = data.projects.find(p=>p.id===currentProjectId);
+  if (!proj) return;
+
+  const taskData = { name, assignee, startDate:start, endDate:end, progress, color:selectedTaskColor, memo };
+
+  if (editingTaskId) {
+    // Edit existing task (parent or child)
+    const task = findTask(proj.tasks, editingTaskId);
+    if (task) Object.assign(task, taskData);
+  } else if (currentParentId) {
+    // Add new child task to a parent
+    const parentTask = findTask(proj.tasks, currentParentId);
+    if (!parentTask.children) parentTask.children = [];
+    parentTask.children.push({ id:uid(), ...taskData, children:[], createdAt:now() });
+  } else {
+    // Add new top-level task
+    proj.tasks.push({ id:uid(), ...taskData, children:[], createdAt:now() });
+  }
+  saveData(data); closeTaskModal(); renderMain();
+}
+function deleteTask(taskId, parentId=null) {
+  const hasChildren = (() => {
+    const data = loadData();
+    const proj = data.projects.find(p=>p.id===currentProjectId);
+    const task = proj && findTask(proj.tasks, taskId);
+    return task && task.children && task.children.length > 0;
+  })();
+  const msg = hasChildren
+    ? 'Delete this task? All subtasks will be deleted.'
+    : 'Delete this task?';
+  if (!confirm(msg)) return;
+
+  const data = loadData();
+  const proj = data.projects.find(p=>p.id===currentProjectId);
+  if (!proj) return;
+
+  if (parentId) {
+    const parentTask = findTask(proj.tasks, parentId);
+    if (parentTask) parentTask.children = parentTask.children.filter(t=>t.id!==taskId);
+  } else {
+    proj.tasks = proj.tasks.filter(t=>t.id!==taskId);
+  }
+  saveData(data); renderMain();
+}
+function toggleCollapse(taskId) {
+  if (collapsedTasks.has(taskId)) collapsedTasks.delete(taskId);
+  else collapsedTasks.add(taskId);
+  renderMain();
+}
+
+// ================================================================
+// Sidebar
+// ================================================================
+function renderSidebar() {
+  const data = loadData();
+  const list = document.getElementById('project-list');
+  // Don't show employee-only projects to partners
+  const visibleProjects = data.projects.filter(p => userType !== 'partner' || p.visibility !== 'employee_only');
+  const active   = visibleProjects.filter(p=>!p.archived);
+  const archived = visibleProjects.filter(p=> p.archived);
+
+  let html = '';
+  if (!active.length) {
+    html += '<p style="text-align:center;color:#9CA3AF;font-size:12px;padding:20px 0;">No projects</p>';
+  } else {
+    html += active.map(p=>`
+      <div class="project-item ${p.id===currentProjectId?'active':''}" onclick="selectProject('${p.id}')">
+        <div class="project-dot" style="background:${p.color}"></div>
+        <span class="project-name">${esc(p.name)}</span>
+        ${p.visibility==='employee_only' ? `<i class="bi bi-lock-fill" style="font-size:10px;color:#9CA3AF;" title="Employees Only"></i>` : ''}
+        ${p.memo ? `<i class="bi bi-sticky-fill memo-icon" title="${esc(p.memo)}"></i>` : ''}
+        <span class="project-count">${countAllTasks(p.tasks)}</span>
+        <div class="project-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openProjectModal('${p.id}')" title="Edit"><i class="bi bi-pencil-fill"></i></button>
+          <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="archiveProject('${p.id}')" title="Archive"><i class="bi bi-archive-fill"></i></button>
+        </div>
+      </div>`).join('');
+  }
+
+  if (archived.length) {
+    html += `
+      <div class="archive-section">
+        <button class="archive-toggle ${archiveOpen?'open':''}" id="archive-toggle-btn" onclick="toggleArchiveSection()">
+          <span class="arrow"><i class="bi bi-chevron-right"></i></span>
+          <i class="bi bi-archive"></i> Archive
+          <span style="margin-left:auto;background:var(--bg);border-radius:10px;padding:1px 7px;font-size:10px;">${archived.length}</span>
+        </button>
+        <div class="archive-list" id="archive-list" style="display:${archiveOpen?'block':'none'};">
+          ${archived.map(p=>`
+            <div class="project-item archived-item">
+              <div class="project-dot" style="background:${p.color};opacity:.6"></div>
+              <span class="project-name" style="color:var(--text-secondary);">${esc(p.name)}</span>
+              <div class="project-actions" style="opacity:1;" onclick="event.stopPropagation()">
+                <button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;" onclick="restoreProject('${p.id}')" title="Restore"><i class="bi bi-arrow-counterclockwise"></i></button>
+                <button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;" onclick="duplicateProject('${p.id}')" title="Duplicate"><i class="bi bi-copy"></i></button>
+                <button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;color:#EF4444;" onclick="deleteProject('${p.id}')" title="Delete"><i class="bi bi-trash-fill"></i></button>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  list.innerHTML = html;
+}
+
+// ================================================================
+// Main
+// ================================================================
+function renderMain() {
+  if (showOverview) { renderOverviewPage(); return; }
+  const area = document.getElementById('main-area');
+  if (!currentProjectId) {
+    area.innerHTML = `<div class="empty-state"><div class="empty-icon">📋</div><h3>Select a project</h3><p>Choose a project from the sidebar or create a new one</p></div>`;
+    return;
+  }
+  const data = loadData();
+  const proj = data.projects.find(p=>p.id===currentProjectId);
+  if (!proj) { currentProjectId=null; renderMain(); return; }
+
+  const allTasks   = countAllTasks(proj.tasks);
+  const allFlat    = flattenAll(proj.tasks);
+  const done       = allFlat.filter(t=>t.progress===100).length;
+  const inprog     = allFlat.filter(t=>t.progress>0&&t.progress<100).length;
+  const avgProg    = allFlat.length ? Math.round(allFlat.reduce((s,t)=>s+t.progress,0)/allFlat.length) : 0;
+
+  area.innerHTML = `
+    <div class="page-header">
+      <div>
+        <div class="page-title" style="display:flex;align-items:center;gap:10px;">
+          <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${proj.color}"></span>
+          ${esc(proj.name)}
+          ${proj.visibility==='employee_only' ? `<span style="background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;"><i class="bi bi-lock-fill"></i> Employees Only</span>` : ''}
+          ${proj.memo ? `<i class="bi bi-sticky-fill" style="color:var(--primary);font-size:16px;opacity:.75;cursor:pointer;" title="${esc(proj.memo)}"></i>` : ''}
+        </div>
+        <div class="page-subtitle">${allTasks} tasks (incl. ${allTasks-proj.tasks.length} subtasks) · Progress ${avgProg}%
+          <button class="summary-toggle-btn" onclick="toggleSummaryCards()" title="Show/hide stats">
+            <i id="summary-toggle-icon" class="bi bi-chevron-${summaryCardsOpen?'up':'down'}"></i> Stats
+          </button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-shrink:0;">
+        <div class="view-toggle">
+          <button class="view-btn ${currentView==='gantt'?'active':''}" onclick="switchView('gantt')"><i class="bi bi-bar-chart-line-fill"></i> Gantt</button>
+          <button class="view-btn ${currentView==='list'?'active':''}" onclick="switchView('list')"><i class="bi bi-clipboard-check"></i> List</button>
+        </div>
+        <button class="btn btn-primary" onclick="openTaskModal()"><i class="bi bi-plus-lg"></i> Add Task</button>
+      </div>
+    </div>
+    <div id="summary-cards" class="summary-cards${summaryCardsOpen?'':' collapsed'}">
+      <div class="summary-card">
+        <div class="summary-card-label">Total Tasks</div>
+        <div class="summary-card-value">${allTasks}</div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Parent ${proj.tasks.length} + Child ${allTasks-proj.tasks.length}</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-card-label">In Progress</div>
+        <div class="summary-card-value" style="color:var(--primary)">${inprog}</div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;"></div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-card-label">Completed</div>
+        <div class="summary-card-value" style="color:#059669">${done}</div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;"></div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-card-label">Overall Progress</div>
+        <div class="summary-card-value" style="color:var(--primary)">${avgProg}%</div>
+        <div class="progress-outer" style="margin-top:6px;"><div class="progress-inner" style="width:${avgProg}%;background:${proj.color}"></div></div>
+      </div>
+    </div>
+    <div id="project-filter-bar"></div>
+    <div id="content-area"></div>`;
+
+  // Generate assignee filter bar
+  const allAssignees = [...new Set(flattenAll(proj.tasks).map(t => t.assignee).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'ja'));
+  const filterBar = document.getElementById('project-filter-bar');
+  if (allAssignees.length) {
+    filterBar.innerHTML = `
+      <div style="padding:8px 16px;border-bottom:1px solid #EFEFEF;background:#F9FAFB;display:flex;align-items:center;gap:8px;">
+        <span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Assignee:</span>
+        <select onchange="setProjectMemberFilter(this.value)"
+                style="font-size:13px;padding:4px 10px;border:1.5px solid var(--border);border-radius:8px;background:white;color:var(--text);cursor:pointer;outline:none;min-width:180px;font-weight:500;">
+          <option value="" ${!projectMemberFilter?'selected':''}>All Members</option>
+          ${allAssignees.map(n => `<option value="${esc(n)}" ${projectMemberFilter===n?'selected':''}>${esc(n)}</option>`).join('')}
+        </select>
+      </div>`;
+  }
+
+  currentView==='gantt' ? renderGantt(proj) : renderList(proj);
+}
+function switchView(v) { currentView=v; renderMain(); }
+
+// Aggregate tasks by assignee name (across multiple projects)
+function buildMemberMap(projects) {
+  const map = {}; // { memberName: [{task, proj}] }
+  function walk(tasks, proj) {
+    tasks.forEach(task => {
+      // Split multiple assignees by comma or Japanese punctuation
+      const names = task.assignee
+        ? task.assignee.split(/[,、，\s]+/).map(n=>n.trim()).filter(Boolean)
+        : ['Unassigned'];
+      names.forEach(name => {
+        if (!map[name]) map[name] = [];
+        map[name].push({ task, proj });
+      });
+      if (task.children && task.children.length) walk(task.children, proj);
+    });
+  }
+  projects.forEach(proj => walk(proj.tasks, proj));
+  return map;
+}
+
+// ================================================================
+// Overview Page (Overview Gantt Chart)
+// ================================================================
+function renderOverviewPage() {
+  const area = document.getElementById('main-area');
+  const data = loadData();
+  const projects = data.projects.filter(p=>!p.archived && (userType !== 'partner' || p.visibility !== 'employee_only'));
+
+  // ---- Overall stats ----
+  const totalProjects = projects.length;
+  let totalTasks = 0, totalDone = 0, totalInProg = 0, progSum = 0, progCount = 0;
+  projects.forEach(proj => {
+    const all = flattenAll(proj.tasks);
+    totalTasks += all.length;
+    totalDone  += all.filter(t=>t.progress===100).length;
+    totalInProg+= all.filter(t=>t.progress>0&&t.progress<100).length;
+    all.forEach(t=>{ progSum+=t.progress; progCount++; });
+  });
+  const avgProg = progCount ? Math.round(progSum/progCount) : 0;
+
+  // ---- Member list (for filter) ----
+  const memberMap = buildMemberMap(projects);
+  const allMemberNames = Object.keys(memberMap)
+    .filter(n => n !== 'Unassigned')
+    .sort((a,b) => a.localeCompare(b, 'ja'));
+  if (memberMap['Unassigned']) allMemberNames.push('Unassigned');
+
+  const filterPillsHTML = allMemberNames.length ? `
+    <div style="padding:8px 16px;border-bottom:1px solid #EFEFEF;background:#F9FAFB;display:flex;align-items:center;gap:8px;">
+      <span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Assignee:</span>
+      <select onchange="setMemberFilter(this.value||null)"
+              style="font-size:13px;padding:4px 10px;border:1.5px solid var(--border);border-radius:8px;background:white;color:var(--text);cursor:pointer;outline:none;min-width:180px;font-weight:500;">
+        <option value="" ${overviewMemberFilter===null?'selected':''}>All Members</option>
+        ${allMemberNames.map(name => `<option value="${esc(name)}" ${overviewMemberFilter===name?'selected':''}>${esc(name)}</option>`).join('')}
+      </select>
+    </div>` : '';
+
+  const ovTabsHTML = `
+    <div style="display:flex;gap:3px;background:var(--bg);border-radius:9px;padding:3px;">
+      <button class="view-btn ${overviewSubView==='project'?'active':''}" onclick="switchOverviewSub('project')"><i class="bi bi-folder-fill"></i> By Project</button>
+      <button class="view-btn ${overviewSubView==='member'?'active':''}" onclick="switchOverviewSub('member')"><i class="bi bi-people-fill"></i> By Member</button>
+    </div>`;
+
+  if (!totalProjects) {
+    area.innerHTML = `
+      <div class="page-header">
+        <div><div class="page-title"><i class="bi bi-layers-fill"></i> Overview</div><div class="page-subtitle">View all projects' progress</div></div>
+        ${ovTabsHTML}
+      </div>
+      <div class="overview-empty">
+        <div style="font-size:52px;margin-bottom:14px;"><i class="bi bi-clipboard3" style="font-size:48px;color:#CED0D4;"></i></div>
+        <h3 style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">No projects</h3>
+        <p>Create a project from the sidebar</p>
+      </div>`;
+    return;
+  }
+
+  // Branch to member view
+  if (overviewSubView === 'member') {
+    renderMemberView(area, projects, totalProjects, totalTasks, ovTabsHTML, filterPillsHTML);
+    return;
+  }
+
+  // ---- Per-project aggregation (member filter applied) ----
+  const filteredMemberTasks = overviewMemberFilter ? (memberMap[overviewMemberFilter] || []) : null;
+  // When filtered: only aggregate tasks for members involved in that project
+  const projMetas = projects.map(proj => {
+    let tasks; // Target tasks for this project
+    if (filteredMemberTasks) {
+      tasks = filteredMemberTasks.filter(({proj:p}) => p.id === proj.id).map(({task}) => task);
+    } else {
+      tasks = flattenAll(proj.tasks);
+    }
+    if (!tasks.length) return null; // Exclude projects with no tasks when filtered
+    const dates = tasks.flatMap(t => [t.startDate, t.endDate]).sort();
+    const startDate = dates[0];
+    const endDate   = dates[dates.length-1];
+    const progress  = Math.round(tasks.reduce((s,t)=>s+t.progress,0)/tasks.length);
+    return { proj, startDate, endDate, progress, taskCount:tasks.length, filteredTasks: filteredMemberTasks ? tasks : null };
+  }).filter(Boolean);
+
+  // ---- Overall date range ----
+  const validMetas = projMetas.filter(m=>m.startDate);
+  if (!validMetas.length) {
+    // No tasks at all
+    area.innerHTML = `
+      <div class="page-header">
+        <div><div class="page-title"><i class="bi bi-layers-fill"></i> Overview</div><div class="page-subtitle">${totalProjects} projects</div></div>
+      </div>
+      <div class="overview-empty">
+        <div style="font-size:52px;margin-bottom:14px;"><i class="bi bi-file-text" style="font-size:48px;color:#CED0D4;"></i></div>
+        <h3 style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">No tasks yet</h3>
+        <p>Add tasks to your projects and they will appear here</p>
+      </div>`;
+    return;
+  }
+
+  if (!validMetas.length && overviewMemberFilter) {
+    area.innerHTML = `
+      <div class="page-header">
+        <div><div class="page-title"><i class="bi bi-layers-fill"></i> Overview</div><div class="page-subtitle">${overviewMemberFilter} has no tasks</div></div>
+        ${ovTabsHTML}
+      </div>
+      ${filterPillsHTML}
+      <div class="overview-empty">
+        <i class="bi bi-person-slash" style="font-size:48px;color:#CED0D4;"></i>
+        <h3 style="font-size:17px;font-weight:700;color:var(--text);margin:14px 0 6px;">No tasks assigned</h3>
+        <p>${overviewMemberFilter} has no assigned tasks yet</p>
+      </div>`;
+    return;
+  }
+  const allStartDates = validMetas.map(m=>m.startDate).sort();
+  const allEndDates   = validMetas.map(m=>m.endDate).sort();
+  const globalMin = addDays(allStartDates[0], -2);
+  const twoMonthsLater = addDays(toDateStr(new Date()), 60);
+  const globalMax = allEndDates[allEndDates.length-1] > twoMonthsLater
+    ? addDays(allEndDates[allEndDates.length-1], 2)
+    : twoMonthsLater;
+  const totalDays = diffDays(globalMin, globalMax)+1;
+  const COL_W   = Math.max(22, Math.min(52, Math.floor(900/totalDays)));
+  const INFO_W  = 280;
+  const todayStr = toDateStr(new Date());
+
+  const dates = [];
+  for (let i=0; i<totalDays; i++) dates.push(addDays(globalMin, i));
+
+  // Month groups
+  const monthMap = {};
+  dates.forEach(d=>{ const k=d.slice(0,7); if(!monthMap[k]) monthMap[k]={label:fmtMonth(d),count:0}; monthMap[k].count++; });
+  const totalW = totalDays * COL_W;
+  const todayOff = diffDays(globalMin, todayStr);
+  const todayX   = todayOff>=0&&todayOff<totalDays ? todayOff*COL_W+COL_W/2 : -1;
+
+  const dateHdr = dates.map(d=>{
+    const wknd=isWeekend(d), isToday=d===todayStr;
+    return `<div style="width:${COL_W}px;flex-shrink:0;text-align:center;padding:5px 0;font-size:10px;font-weight:${isToday?800:400};color:${isToday?'#EF4444':wknd?'#9CA3AF':'#9CA3AF'};border-right:1px solid #F0F0F0;background:${isToday?'rgba(239,68,68,.06)':wknd?'#FCFCFC':''};">${parseInt(d.slice(8))}</div>`;
+  }).join('');
+
+  // ---- Project rows ----
+  const rowsHTML = projMetas.map(({ proj, startDate, endDate, progress, taskCount, filteredTasks })=>{
+    const bgCols = dates.map(d=>{
+      const wknd=isWeekend(d), isToday=d===todayStr;
+      return `<div style="width:${COL_W}px;flex-shrink:0;height:100%;background:${isToday?'rgba(239,68,68,.04)':wknd?'rgba(0,0,0,.015)':''};border-right:1px solid ${isToday?'rgba(239,68,68,.2)':'#F5F5F5'};"></div>`;
+    }).join('');
+
+    // No tasks
+    if (!startDate) {
+      return `
+        <div class="overview-row" onclick="selectProject('${proj.id}')" title="Click to open project">
+          <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
+            <div style="width:10px;height:10px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(proj.name)}</div>
+              <div style="font-size:11px;color:#9CA3AF;margin-top:1px;">No tasks</div>
+            </div>
+            <div style="font-size:11px;font-weight:700;color:#9CA3AF;">—</div>
+          </div>
+          <div style="flex:1;position:relative;overflow:hidden;display:flex;align-items:center;">
+            <div style="width:${totalW}px;height:100%;display:flex;align-items:stretch;position:absolute;top:0;left:0;">${bgCols}</div>
+          </div>
+        </div>`;
+    }
+
+    const startOff = diffDays(globalMin, startDate);
+    const endOff   = diffDays(globalMin, endDate);
+    const barLeft  = Math.max(0, startOff)*COL_W;
+    const barW     = Math.max(COL_W*2, (endOff-startOff+1)*COL_W-2);
+    const fillW    = Math.round(barW*progress/100);
+    const spanDays = diffDays(startDate, endDate)+1;
+    const statusColor = progress===100?'#059669':progress>0?proj.color:'#9CA3AF';
+    const labelText = spanDays>=4 ? `${esc(proj.name)} ${progress}%` : '';
+    const textColor = progress>55?'rgba(255,255,255,.95)':proj.color;
+
+    // Milestone diamonds (when filtered, only that member's tasks)
+    const milestoneSrc = filteredTasks ? filteredTasks : proj.tasks;
+    const milestones = milestoneSrc.map(t=>{
+      const off = diffDays(globalMin, t.endDate);
+      const x   = off*COL_W + COL_W/2;
+      return `<div style="position:absolute;left:${x}px;top:50%;transform:translate(-50%,-50%) rotate(45deg);width:8px;height:8px;background:${t.color};border:1.5px solid white;border-radius:1px;z-index:8;pointer-events:none;" title="${esc(t.name)} End: ${fmtDate(t.endDate)}"></div>`;
+    }).join('');
+
+    return `
+      <div class="overview-row" onclick="selectProject('${proj.id}')" title="Click to open project">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
+          <div style="width:10px;height:10px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(proj.name)}</div>
+            <div style="font-size:11px;color:#9CA3AF;margin-top:1px;">${taskCount} tasks · ${fmtDate(startDate)}–${fmtDate(endDate)} (${spanDays} days)</div>
+          </div>
+          <div style="font-size:12px;font-weight:800;color:${statusColor};min-width:34px;text-align:right;">${progress}%</div>
+        </div>
+        <div style="flex:1;position:relative;overflow:hidden;display:flex;align-items:center;">
+          <div style="width:${totalW}px;height:100%;display:flex;align-items:stretch;position:absolute;top:0;left:0;">${bgCols}</div>
+          ${todayX>=0?`<div style="position:absolute;left:${todayX}px;top:0;bottom:0;width:1.5px;background:rgba(239,68,68,.3);z-index:5;pointer-events:none;"></div>`:''}
+          <!-- Aggregated bar (single line) -->
+          <div style="position:absolute;left:${barLeft}px;top:50%;transform:translateY(-50%);width:${barW}px;height:30px;border-radius:8px;background:${proj.color}20;border:2px solid ${proj.color}50;overflow:hidden;z-index:6;">
+            <div style="width:${fillW}px;height:100%;background:${proj.color};border-radius:6px;transition:width .3s;"></div>
+            <div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 10px;font-size:11px;font-weight:700;color:${textColor};white-space:nowrap;overflow:hidden;pointer-events:none;">${labelText}</div>
+          </div>
+          <!-- Task milestone markers -->
+          ${milestones}
+        </div>
+      </div>`;
+  }).join('');
+
+  const filterLabel = overviewMemberFilter ? `${overviewMemberFilter}'s tasks (${projMetas.length} projects)` : `All ${totalProjects} projects · ${totalTasks} tasks`;
+  area.innerHTML = `
+    <div class="page-header">
+      <div>
+        <div class="page-title"><i class="bi bi-layers-fill"></i> Overview</div>
+        <div class="page-subtitle">${filterLabel}　　Click to open project</div>
+      </div>
+      ${ovTabsHTML}
+    </div>
+    ${filterPillsHTML}
+
+    <!-- Overview Gantt chart -->
+    <div class="gantt-wrapper">
+      <!-- Legend -->
+      <div style="padding:8px 14px;border-bottom:1px solid #EFEFEF;background:#FAFAFA;display:flex;align-items:center;gap:16px;font-size:11px;color:var(--text-secondary);">
+        <span>■ Bar = project overall span (start–end)</span>
+        <span>◆ Mark = each task's end date</span>
+        <span style="color:#EF4444;">│ Red line = today</span>
+      </div>
+      <!-- Month header -->
+      <div style="display:flex;border-bottom:1px solid #EFEFEF;background:#F9FAFB;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:7px 14px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:.04em;">Project</div>
+        <div style="overflow:hidden;flex:1;" id="ov-month-scroll">
+          <div style="width:${totalW}px;display:flex;">
+            ${Object.values(monthMap).map(m=>`<div style="width:${m.count*COL_W}px;flex-shrink:0;padding:7px 10px;font-size:11px;font-weight:700;color:#374151;border-right:1px solid #EFEFEF;">${m.label}</div>`).join('')}
+          </div>
+        </div>
+      </div>
+      <!-- Date header -->
+      <div style="display:flex;border-bottom:2px solid #E5E7EB;background:#F9FAFB;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:5px 14px;display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">Name · Period</span>
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">Progress</span>
+        </div>
+        <div style="overflow-x:auto;flex:1;" id="ov-day-scroll">
+          <div style="width:${totalW}px;display:flex;">${dateHdr}</div>
+        </div>
+      </div>
+      <!-- Project rows -->
+      <div style="overflow-x:auto;" id="ov-row-scroll">
+        <div style="width:${INFO_W+totalW}px;">${rowsHTML}</div>
+      </div>
+    </div>`;
+
+  // Scroll sync
+  const dayS=document.getElementById('ov-day-scroll');
+  const rowS=document.getElementById('ov-row-scroll');
+  const monS=document.getElementById('ov-month-scroll');
+  if (rowS && dayS && monS) {
+    rowS.addEventListener('scroll',()=>{ dayS.scrollLeft=rowS.scrollLeft; monS.scrollLeft=rowS.scrollLeft; });
+  }
+}
+
+// ================================================================
+// Member View (Tasks by Member)
+// ================================================================
+function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, filterPillsHTML='') {
+  // Collect all task dates from all projects and calculate global range
+  const allDates = [];
+  projects.forEach(proj => { if(proj.tasks.length) allDates.push(...collectAllDates(proj.tasks)); });
+
+  const memberMap = buildMemberMap(projects);
+  let memberNames = Object.keys(memberMap).sort((a,b)=>
+    a==='Unassigned'?1 : b==='Unassigned'?-1 : a.localeCompare(b,'ja'));
+
+  // Apply member filter
+  if (overviewMemberFilter) {
+    memberNames = memberNames.filter(n => n === overviewMemberFilter);
+  }
+
+  if (!allDates.length || !Object.keys(memberMap).length) {
+    area.innerHTML = `
+      <div class="page-header">
+        <div><div class="page-title"><i class="bi bi-layers-fill"></i> Overview</div><div class="page-subtitle">Tasks by Member</div></div>
+        ${tabsHTML}
+      </div>
+      ${filterPillsHTML}
+      <div class="overview-empty">
+        <div style="font-size:48px;margin-bottom:12px;"><i class="bi bi-person-fill" style="font-size:48px;color:#CED0D4;"></i></div>
+        <h3 style="font-size:17px;font-weight:700;color:var(--text);margin-bottom:6px;">No tasks yet</h3>
+        <p>Add tasks to your projects and they will appear here</p>
+      </div>`;
+    return;
+  }
+
+  allDates.sort();
+  const globalMin = addDays(allDates[0], -2);
+  const twoMonthsLater = addDays(toDateStr(new Date()), 60);
+  const globalMax = allDates[allDates.length-1] > twoMonthsLater
+    ? addDays(allDates[allDates.length-1], 2)
+    : twoMonthsLater;
+  const totalDays = diffDays(globalMin, globalMax)+1;
+  const COL_W  = Math.max(22, Math.min(52, Math.floor(900/totalDays)));
+  const INFO_W = 290;
+  const todayStr = toDateStr(new Date());
+  const totalW = totalDays * COL_W;
+
+  const dates = [];
+  for(let i=0;i<totalDays;i++) dates.push(addDays(globalMin,i));
+
+  const monthMap = {};
+  dates.forEach(d=>{ const k=d.slice(0,7); if(!monthMap[k]) monthMap[k]={label:fmtMonth(d),count:0}; monthMap[k].count++; });
+
+  const todayOff = diffDays(globalMin, todayStr);
+  const todayX   = todayOff>=0&&todayOff<totalDays ? todayOff*COL_W+COL_W/2 : -1;
+  const todayLine = todayX>=0 ? `<div style="position:absolute;left:${todayX}px;top:0;bottom:0;width:1.5px;background:rgba(239,68,68,.25);z-index:5;pointer-events:none;"></div>` : '';
+
+  const dateHdr = dates.map(d=>{
+    const wknd=isWeekend(d), isToday=d===todayStr;
+    return `<div style="width:${COL_W}px;flex-shrink:0;text-align:center;padding:5px 0;font-size:10px;font-weight:${isToday?800:400};color:${isToday?'#EF4444':'#9CA3AF'};border-right:1px solid #F0F0F0;background:${isToday?'rgba(239,68,68,.06)':wknd?'#FCFCFC':''};">${parseInt(d.slice(8))}</div>`;
+  }).join('');
+
+  // Build all member rows
+  let rowsHTML = '';
+  memberNames.forEach(name => {
+    const tasks = memberMap[name]; // [{task, proj}]
+    const mColor = name==='Unassigned' ? '#9CA3AF' : avatarColor(name);
+    const mAvg   = Math.round(tasks.reduce((s,{task})=>s+task.progress,0)/tasks.length);
+    const mDone  = tasks.filter(({task})=>task.progress===100).length;
+
+    // ---- Member header row ----
+    rowsHTML += `
+      <div style="display:flex;border-bottom:2px solid ${mColor}30;background:${mColor}0D;min-height:46px;align-items:center;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
+          <div style="width:32px;height:32px;border-radius:50%;background:${mColor};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:white;flex-shrink:0;">${name==='Unassigned'?'?':name.charAt(0)}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</div>
+            <div style="font-size:11px;color:#6B7280;">${tasks.length} tasks · ${mDone} completed</div>
+          </div>
+          <div style="font-size:13px;font-weight:800;color:${mAvg===100?'#059669':mAvg>0?mColor:'#9CA3AF'};min-width:36px;text-align:right;">${mAvg}%</div>
+        </div>
+        <div style="flex:1;position:relative;min-height:46px;background:${mColor}08;">
+          <div style="width:${totalW}px;height:46px;position:relative;">${todayLine}</div>
+        </div>
+      </div>`;
+
+    // ---- Task rows ----
+    tasks.forEach(({task, proj}) => {
+      const startOff = diffDays(globalMin, task.startDate);
+      const endOff   = diffDays(globalMin, task.endDate);
+      const barLeft  = Math.max(0, startOff)*COL_W;
+      const barW     = Math.max(COL_W, (endOff-startOff+1)*COL_W-2);
+      const fillW    = Math.round(barW*task.progress/100);
+      const prog     = task.progress;
+      const textColor= prog>60?'rgba(255,255,255,.95)':task.color;
+      const spanDays = diffDays(task.startDate, task.endDate)+1;
+      const labelText= spanDays>=4&&barW>70 ? esc(task.name) : '';
+
+      const bgCols = dates.map(d=>{
+        const wknd=isWeekend(d), isToday=d===todayStr;
+        return `<div style="width:${COL_W}px;flex-shrink:0;height:100%;background:${isToday?'rgba(239,68,68,.04)':wknd?'rgba(0,0,0,.012)':''};border-right:1px solid ${isToday?'rgba(239,68,68,.15)':'#F5F5F5'};"></div>`;
+      }).join('');
+
+      rowsHTML += `
+        <div style="display:flex;border-bottom:1px solid #F0F2F8;min-height:40px;align-items:stretch;cursor:pointer;"
+             onclick="selectProject('${proj.id}')"
+             onmouseover="this.style.background='#F0F4FF'" onmouseout="this.style.background=''"
+             title="Open project gantt">
+          <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:6px 12px 6px 54px;display:flex;align-items:center;gap:8px;">
+            <div style="width:8px;height:8px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(task.name)}</div>
+              <div style="font-size:10px;color:#9CA3AF;margin-top:1px;">${esc(proj.name)} · ${fmtDate(task.startDate)}–${fmtDate(task.endDate)} (${spanDays} days)</div>
+            </div>
+            <div style="font-size:11px;font-weight:700;color:${prog===100?'#059669':prog>0?task.color:'#9CA3AF'};min-width:30px;text-align:right;">${prog}%</div>
+          </div>
+          <div style="flex:1;position:relative;overflow:hidden;display:flex;align-items:center;">
+            <div style="width:${totalW}px;height:100%;display:flex;align-items:stretch;position:absolute;top:0;left:0;">${bgCols}</div>
+            ${todayLine}
+            <div style="position:absolute;left:${barLeft}px;top:50%;transform:translateY(-50%);width:${barW}px;height:20px;border-radius:5px;background:${task.color}20;border:1.5px solid ${task.color}55;overflow:hidden;z-index:6;">
+              <div style="width:${fillW}px;height:100%;background:${task.color};border-radius:4px;"></div>
+              <div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 6px;font-size:9px;font-weight:700;color:${textColor};white-space:nowrap;overflow:hidden;pointer-events:none;">${labelText}</div>
+            </div>
+          </div>
+        </div>`;
+    });
+  });
+
+  const mvSubtitle = overviewMemberFilter
+    ? `${overviewMemberFilter}'s tasks　　Click to open project`
+    : `All ${Object.keys(memberMap).filter(n=>n!=='Unassigned').length} members · ${totalTasks} tasks　　Click to open project`;
+  area.innerHTML = `
+    <div class="page-header">
+      <div>
+        <div class="page-title"><i class="bi bi-layers-fill"></i> Overview</div>
+        <div class="page-subtitle">${mvSubtitle}</div>
+      </div>
+      ${tabsHTML}
+    </div>
+    ${filterPillsHTML}
+    <div class="gantt-wrapper">
+      <div style="padding:8px 14px;border-bottom:1px solid #EFEFEF;background:#FAFAFA;display:flex;align-items:center;gap:16px;font-size:11px;color:var(--text-secondary);">
+        <span><i class="bi bi-person-fill"></i> Header row = aggregated per member</span>
+        <span>Click any task row to navigate to the project</span>
+        <span style="color:#EF4444;">│ Red line = today</span>
+      </div>
+      <!-- Month header -->
+      <div style="display:flex;border-bottom:1px solid #EFEFEF;background:#F9FAFB;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:7px 14px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:.04em;">Member / Task</div>
+        <div style="overflow:hidden;flex:1;" id="mv-month-scroll">
+          <div style="width:${totalW}px;display:flex;">
+            ${Object.values(monthMap).map(m=>`<div style="width:${m.count*COL_W}px;flex-shrink:0;padding:7px 10px;font-size:11px;font-weight:700;color:#374151;border-right:1px solid #EFEFEF;">${m.label}</div>`).join('')}
+          </div>
+        </div>
+      </div>
+      <!-- 日付ヘッダー -->
+      <div style="display:flex;border-bottom:2px solid #E5E7EB;background:#F9FAFB;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:5px 14px;display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">担当者・プロジェクト</span>
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">進捗</span>
+        </div>
+        <div style="overflow-x:auto;flex:1;" id="mv-day-scroll">
+          <div style="width:${totalW}px;display:flex;">${dateHdr}</div>
+        </div>
+      </div>
+      <!-- 行 -->
+      <div style="overflow-x:auto;" id="mv-row-scroll">
+        <div style="width:${INFO_W+totalW}px;">${rowsHTML}</div>
+      </div>
+    </div>`;
+
+  // スクロール同期
+  const dayS=document.getElementById('mv-day-scroll');
+  const rowS=document.getElementById('mv-row-scroll');
+  const monS=document.getElementById('mv-month-scroll');
+  if(rowS&&dayS&&monS) rowS.addEventListener('scroll',()=>{ dayS.scrollLeft=rowS.scrollLeft; monS.scrollLeft=rowS.scrollLeft; });
+}
+
+// Flatten all tasks for stats
+function flattenAll(tasks) {
+  const res = [];
+  tasks.forEach(t=>{ res.push(t); if(t.children) res.push(...flattenAll(t.children)); });
+  return res;
+}
+
+// ================================================================
+// Gantt Chart
+// ================================================================
+function renderGantt(proj) {
+  const el = document.getElementById('content-area');
+  if (!proj.tasks.length) {
+    el.innerHTML = `<div class="gantt-wrapper"><div class="empty-state"><div class="empty-icon"><i class="bi bi-file-text" style="font-size:48px;color:#CED0D4;"></i></div><h3>タスクがありません</h3><p>「＋ タスク追加」からタスクを追加してください</p></div></div>`;
+    return;
+  }
+
+  const allDates = collectAllDates(proj.tasks);
+  allDates.sort();
+  const minDate  = addDays(allDates[0], -2);
+  const maxDate  = addDays(allDates[allDates.length-1], 2);
+  const totalDays = diffDays(minDate, maxDate) + 1;
+  const COL_W    = Math.max(26, Math.min(52, Math.floor(900/totalDays)));
+  const INFO_W   = 300;
+  const todayStr = toDateStr(new Date());
+
+  ganttMeta = { COL_W, INFO_W, minDate, maxDate, totalDays };
+
+  const dates = [];
+  for (let i=0; i<totalDays; i++) dates.push(addDays(minDate, i));
+
+  const monthMap = {};
+  dates.forEach(d=>{ const k=d.slice(0,7); if(!monthMap[k]) monthMap[k]={label:fmtMonth(d),count:0}; monthMap[k].count++; });
+
+  const totalW   = totalDays * COL_W;
+  const todayOff = diffDays(minDate, todayStr);
+  const todayX   = todayOff>=0&&todayOff<totalDays ? todayOff*COL_W+COL_W/2 : -1;
+
+  const dateHdr = dates.map(d=>{
+    const wknd = isWeekend(d), isToday = d===todayStr;
+    return `<div style="width:${COL_W}px;flex-shrink:0;text-align:center;padding:5px 0;font-size:10px;font-weight:${isToday?800:400};color:${isToday?'#EF4444':wknd?'#9CA3AF':'#9CA3AF'};border-right:1px solid #F0F0F0;background:${isToday?'rgba(239,68,68,.06)':wknd?'#FCFCFC':''};">${parseInt(d.slice(8))}</div>`;
+  }).join('');
+
+  // Build flat rows with depth（フィルター適用）
+  const allRows = buildRows(proj.tasks);
+  // フィルター: 親タスクは自身または子孫が一致すれば表示、子タスクは自身が一致すれば表示
+  function taskHasMatch(task) {
+    if (task.assignee === projectMemberFilter) return true;
+    if (task.children) return task.children.some(c => taskHasMatch(c));
+    return false;
+  }
+  const rows = projectMemberFilter
+    ? allRows.filter(({ task, depth }) => depth === 0 ? taskHasMatch(task) : task.assignee === projectMemberFilter)
+    : allRows;
+
+  const rowsHTML = rows.map(({ task, depth, parentId })=>{
+    const prog     = depth===0 ? effectiveProgress(task) : task.progress;
+    const hasChildren = task.children && task.children.length > 0;
+    const isCollapsed = collapsedTasks.has(task.id);
+    const startOff = diffDays(minDate, task.startDate);
+    const endOff   = diffDays(minDate, task.endDate);
+    const barLeft  = Math.max(0, startOff) * COL_W;
+    const barW     = Math.max(COL_W, (endOff-startOff+1)*COL_W-2);
+    const fillW    = Math.round(barW*prog/100);
+    const barH     = depth===0 ? 24 : 18;
+    const initials = task.assignee ? task.assignee.charAt(0).toUpperCase() : '';
+    const aColor   = avatarColor(task.assignee);
+    const taskDays = diffDays(task.startDate, task.endDate)+1;
+    const labelText = taskDays>=3 && depth===0 ? esc(task.name) : '';
+    const textColor = prog>60 ? 'rgba(255,255,255,.95)' : task.color;
+    const indentPx  = depth * 20;
+
+    // For child rows, add a subtle connector line
+    const connectorHTML = depth>0
+      ? `<div style="width:14px;height:100%;border-left:2px solid #E0E0E0;border-bottom:2px solid #E0E0E0;border-radius:0 0 0 5px;margin-left:${4+(depth-1)*20}px;flex-shrink:0;align-self:stretch;margin-top:0;position:relative;top:-50%;"></div>`
+      : '';
+
+    const bgCols = dates.map(d=>{
+      const wknd=isWeekend(d), isToday=d===todayStr;
+      return `<div style="width:${COL_W}px;flex-shrink:0;height:100%;background:${isToday?'rgba(239,68,68,.04)':wknd?'rgba(0,0,0,.015)':''};border-right:1px solid ${isToday?'rgba(239,68,68,.2)':'#F5F5F5'};"></div>`;
+    }).join('');
+
+    // Summary bar for parent tasks with children: show a thin bracket bar
+    const summaryBarHTML = (hasChildren && depth===0) ? (() => {
+      // Compute span of all children
+      const childDates = task.children.map(c=>[c.startDate,c.endDate]).flat();
+      childDates.sort();
+      const csOff = diffDays(minDate, childDates[0]);
+      const ceOff = diffDays(minDate, childDates[childDates.length-1]);
+      const csLeft = Math.max(0,csOff)*COL_W;
+      const csW    = Math.max(COL_W, (ceOff-csOff+1)*COL_W-2);
+      return `<div style="position:absolute;left:${csLeft}px;top:50%;transform:translateY(-50%);width:${csW}px;height:6px;border:2px solid ${task.color}66;border-radius:3px;background:transparent;z-index:4;pointer-events:none;"></div>`;
+    })() : '';
+
+    return `
+      <div class="gantt-row depth-${depth}" data-row-id="${task.id}" data-task-name="${esc(task.name)}" style="min-height:${depth===0?50:40}px;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:${depth===0?'8px':'6px'} 8px;display:flex;align-items:center;gap:6px;padding-left:${8+indentPx}px;">
+          ${depth===0
+            ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="ドラッグで並び替え">⠿</div>`
+            : `<div style="width:18px;flex-shrink:0;"></div>`
+          }
+          ${hasChildren
+            ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')" title="${isCollapsed?'展開':'折りたたむ'}"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>`
+            : `<div style="width:18px;flex-shrink:0;"></div>`
+          }
+          ${task.assignee ? `<div class="avatar" style="background:${aColor};width:${depth===0?22:18}px;height:${depth===0?22:18}px;font-size:${depth===0?10:9}px;">${initials}</div>` : `<div style="width:${depth===0?22:18}px;flex-shrink:0;"></div>`}
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};">${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</div>
+            ${task.assignee?`<div style="font-size:10px;color:#9CA3AF;">${esc(task.assignee)}</div>`:''}
+          </div>
+          <div style="display:flex;gap:2px;flex-shrink:0;">
+            ${depth===0?`<button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;" onclick="openTaskModal(null,'${task.id}')" title="子タスクを追加"><i class="bi bi-diagram-3"></i></button>`:''}
+            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openTaskModal('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="編集"><i class="bi bi-pencil-fill"></i></button>
+            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="deleteTask('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="削除"><i class="bi bi-trash-fill"></i></button>
+          </div>
+          <div style="font-size:11px;font-weight:700;color:${prog===100?'#059669':prog>0?task.color:'#9CA3AF'};min-width:30px;text-align:right;">${prog}%</div>
+        </div>
+        <div style="flex:1;position:relative;overflow:hidden;display:flex;align-items:center;">
+          <div style="width:${totalW}px;height:100%;display:flex;align-items:stretch;position:absolute;top:0;left:0;">${bgCols}</div>
+          ${todayX>=0?`<div style="position:absolute;left:${todayX}px;top:0;bottom:0;width:1.5px;background:rgba(239,68,68,.25);z-index:5;pointer-events:none;"></div>`:''}
+          ${summaryBarHTML}
+          <div class="gantt-bar"
+               data-bar-id="${task.id}"
+               style="left:${barLeft}px;top:50%;transform:translateY(-50%);width:${barW}px;height:${barH}px;"
+               onmousedown="onBarMouseDown(event,'${task.id}','move')"
+               title="${esc(task.name)}\n担当: ${task.assignee||'未設定'}\n${fmtDate(task.startDate)}〜${fmtDate(task.endDate)}\n進捗: ${prog}%">
+            <div class="gantt-bar-inner" style="background:${task.color}${depth===0?'22':'18'};border:${depth===0?1.5:1}px solid ${task.color}${depth===0?'55':'44'};">
+              <div style="width:${fillW}px;height:100%;background:${task.color};opacity:${depth===0?1:.85};border-radius:5px;"></div>
+              <div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 8px 0 5px;font-size:9px;font-weight:700;color:${textColor};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;">${labelText}</div>
+            </div>
+            <div class="resize-handle" style="color:${task.color};"
+                 onmousedown="event.stopPropagation();onBarMouseDown(event,'${task.id}','resize')"
+                 title="ドラッグで終了日を変更"></div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="gantt-wrapper">
+      <div style="display:flex;border-bottom:1px solid #EFEFEF;background:#F9FAFB;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:7px 10px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:.04em;">タスク</div>
+        <div style="overflow:hidden;flex:1;" id="month-scroll">
+          <div style="width:${totalW}px;display:flex;">
+            ${Object.values(monthMap).map(m=>`<div style="width:${m.count*COL_W}px;flex-shrink:0;padding:7px 10px;font-size:11px;font-weight:700;color:#374151;border-right:1px solid #EFEFEF;">${m.label}</div>`).join('')}
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;border-bottom:2px solid #E5E7EB;background:#F9FAFB;">
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:5px 10px;display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">担当者</span>
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">進捗</span>
+        </div>
+        <div style="overflow-x:auto;flex:1;" id="day-scroll">
+          <div style="width:${totalW}px;display:flex;">${dateHdr}</div>
+        </div>
+      </div>
+      <div style="overflow-x:auto;" id="row-scroll">
+        <div style="width:${INFO_W+totalW}px;">${rowsHTML}</div>
+      </div>
+    </div>`;
+
+  const dayS=document.getElementById('day-scroll'), rowS=document.getElementById('row-scroll'), monS=document.getElementById('month-scroll');
+  rowS.addEventListener('scroll',()=>{ dayS.scrollLeft=rowS.scrollLeft; monS.scrollLeft=rowS.scrollLeft; });
+}
+
+// ================================================================
+// List View
+// ================================================================
+function renderList(proj) {
+  const el = document.getElementById('content-area');
+  if (!proj.tasks.length) {
+    el.innerHTML = `<div class="gantt-wrapper"><div class="empty-state"><div class="empty-icon"><i class="bi bi-file-text" style="font-size:48px;color:#CED0D4;"></i></div><h3>タスクがありません</h3><p>「＋ タスク追加」からタスクを追加してください</p></div></div>`;
+    return;
+  }
+
+  function taskRow(task, parentId=null, isChild=false) {
+    const prog = parentId===null ? effectiveProgress(task) : task.progress;
+    const days = diffDays(task.startDate,task.endDate)+1;
+    const ini  = task.assignee?task.assignee.charAt(0).toUpperCase():'';
+    const bg   = avatarColor(task.assignee);
+    const sc   = prog===100?'badge-done':prog>0?'badge-in-progress':'badge-not-started';
+    const sl   = prog===100?'<i class="bi bi-check-circle-fill"></i> 完了':prog>0?'<i class="bi bi-arrow-repeat"></i> 進行中':'<i class="bi bi-square"></i> 未着手';
+    const hasChildren = task.children && task.children.length>0;
+    const isCollapsed = collapsedTasks.has(task.id);
+
+    let rows = `<tr class="${isChild?'child-row':''}" data-row-id="${task.id}" data-task-name="${esc(task.name)}">
+      <td style="padding:8px 8px 8px ${isChild?'40px':'12px'};">
+        ${!isChild ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="並び替え">⠿</div>` : '<span style="color:#9CA3AF;font-size:12px;">└</span>'}
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${hasChildren ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>` : '<div style="width:18px;"></div>'}
+          <div style="width:4px;height:${isChild?26:32}px;border-radius:2px;background:${task.color};flex-shrink:0;"></div>
+          <span style="font-weight:${isChild?500:600};font-size:${isChild?12:13}px;">${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</span>
+          ${hasChildren?`<span style="font-size:10px;color:#9CA3AF;background:#F3F4F6;padding:1px 6px;border-radius:10px;">${task.children.length}子</span>`:''}
+        </div>
+      </td>
+      <td>${task.assignee?`<div style="display:flex;align-items:center;gap:5px;"><div class="avatar" style="background:${bg};width:20px;height:20px;font-size:9px;">${ini}</div><span style="font-size:12px;">${esc(task.assignee)}</span></div>`:'<span style="color:#9CA3AF;font-size:12px;">—</span>'}</td>
+      <td style="font-size:12px;">${fmtDate(task.startDate)}</td>
+      <td style="font-size:12px;">${fmtDate(task.endDate)}</td>
+      <td style="font-size:12px;color:#6B7280;">${days}日</td>
+      <td style="min-width:100px;"><div style="display:flex;align-items:center;gap:6px;"><div class="progress-outer" style="flex:1;height:6px;"><div class="progress-inner" style="width:${prog}%;background:${task.color};"></div></div><span style="font-size:10px;font-weight:700;color:${task.color};min-width:28px;">${prog}%</span></div></td>
+      <td><span class="badge ${sc}">${sl}</span></td>
+      <td>
+        <div style="display:flex;gap:3px;">
+          ${!isChild?`<button class="btn btn-ghost btn-xs" onclick="openTaskModal(null,'${task.id}')" title="子タスクを追加"><i class="bi bi-diagram-3"></i></button>`:''}
+          <button class="btn btn-ghost btn-xs" onclick="openTaskModal('${task.id}'${parentId?`,'${parentId}'`:',null'})"><i class="bi bi-pencil-fill"></i></button>
+          <button class="btn btn-ghost btn-xs" style="color:#EF4444;" onclick="deleteTask('${task.id}'${parentId?`,'${parentId}'`:',null'})"><i class="bi bi-trash-fill"></i></button>
+        </div>
+      </td>
+    </tr>`;
+
+    // Append child rows (if expanded、フィルター適用)
+    if (hasChildren && !isCollapsed) {
+      const visibleChildren = projectMemberFilter
+        ? task.children.filter(c => c.assignee === projectMemberFilter)
+        : task.children;
+      visibleChildren.forEach(child => { rows += taskRow(child, task.id, true); });
+    }
+    return rows;
+  }
+
+  // トップレベルタスクをフィルタリング
+  function listTaskHasMatch(task) {
+    if (task.assignee === projectMemberFilter) return true;
+    if (task.children) return task.children.some(c => listTaskHasMatch(c));
+    return false;
+  }
+  const visibleTasks = projectMemberFilter
+    ? proj.tasks.filter(t => listTaskHasMatch(t))
+    : proj.tasks;
+
+  el.innerHTML = `
+    <div class="gantt-wrapper">
+      <div style="padding:9px 16px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-secondary);background:#FAFAFA;">
+        <i class="bi bi-lightbulb-fill"></i> ⠿ アイコンで並び替え・<i class="bi bi-chevron-down"></i><i class="bi bi-chevron-right"></i> で子タスクの展開・折りたたみ・<i class="bi bi-diagram-3"></i> ボタンで子タスク追加
+      </div>
+      <table class="task-table">
+        <thead><tr>
+          <th style="width:32px;"></th>
+          <th>タスク名</th><th>担当者</th><th>開始日</th><th>終了日</th><th>日数</th><th>進捗</th><th>ステータス</th><th></th>
+        </tr></thead>
+        <tbody>${visibleTasks.map(t=>taskRow(t,null,false)).join('')}</tbody>
+      </table>
+    </div>`;
+}
+
+// ================================================================
+// Drag & Drop
+// ================================================================
+function onBarMouseDown(e, taskId, type) {
+  if (dragState) return;
+  e.preventDefault(); e.stopPropagation();
+  const data = loadData();
+  const proj = data.projects.find(p=>p.id===currentProjectId);
+  const task = proj && findTask(proj.tasks, taskId);
+  if (!task || !ganttMeta) return;
+  const barEl = document.querySelector(`[data-bar-id="${taskId}"]`);
+  const rowS  = document.getElementById('row-scroll');
+  document.body.classList.add('dragging-active');
+  if (type==='move') {
+    barEl.style.opacity='.7'; barEl.style.zIndex='20'; barEl.style.boxShadow='0 4px 16px rgba(0,0,0,.2)';
+    dragState = { type:'move', taskId, barEl, startX:e.clientX, startScrollLeft:rowS?rowS.scrollLeft:0,
+                  originalStartDate:task.startDate, originalEndDate:task.endDate,
+                  originalLeftPx:parseFloat(barEl.style.left)||0, currentDaysDelta:0 };
+    document.body.style.cursor='grabbing';
+  } else {
+    barEl.style.zIndex='20';
+    const w = parseFloat(barEl.style.width)||barEl.getBoundingClientRect().width;
+    dragState = { type:'resize', taskId, barEl, startX:e.clientX, startScrollLeft:rowS?rowS.scrollLeft:0,
+                  originalEndDate:task.endDate, originalStartDate:task.startDate,
+                  originalWidth:w, currentDeltaDays:0 };
+    document.body.style.cursor='ew-resize';
+  }
+}
+
+function onRowMouseDown(e, taskId) {
+  if (dragState) return;
+  e.preventDefault();
+  const allRows = [...document.querySelectorAll('[data-row-id]')];
+  // Only reorder top-level tasks (rows with drag handle)
+  const topLevelRows = allRows.filter(r=>{
+    const data = loadData();
+    const proj = data.projects.find(p=>p.id===currentProjectId);
+    return proj && proj.tasks.some(t=>t.id===r.dataset.rowId);
+  });
+  if (!topLevelRows.length) return;
+  const rows = topLevelRows.map(r=>{ const rect=r.getBoundingClientRect(); return { el:r, id:r.dataset.rowId, midY:rect.top+rect.height/2, rect }; });
+  const ghost = document.getElementById('drag-ghost');
+  const taskName = allRows.find(r=>r.dataset.rowId===taskId)?.dataset.taskName || '';
+  ghost.innerHTML = '<i class="bi bi-grip-vertical"></i> '+taskName;
+  ghost.style.display='block';
+  ghost.style.top=(e.clientY-18)+'px'; ghost.style.left=(e.clientX+12)+'px';
+  document.body.classList.add('dragging-active');
+  document.body.style.cursor='grabbing';
+  dragState = { type:'reorder', taskId, rows, startY:e.clientY, targetIndex:null };
+}
+
+document.addEventListener('mousemove', function(e) {
+  if (!dragState||!ganttMeta) return;
+  const { type } = dragState;
+  if (type==='move'||type==='resize') {
+    const rowS = document.getElementById('row-scroll');
+    const scrollDelta = rowS ? (rowS.scrollLeft-dragState.startScrollLeft) : 0;
+    const totalDelta = (e.clientX-dragState.startX)+scrollDelta;
+    const days = Math.round(totalDelta/ganttMeta.COL_W);
+    if (type==='move') {
+      dragState.barEl.style.left = (dragState.originalLeftPx+days*ganttMeta.COL_W)+'px';
+      dragState.currentDaysDelta = days;
+      showTooltip(e, `<i class="bi bi-calendar-event"></i> ${fmtDateFull(addDays(dragState.originalStartDate,days))} → ${fmtDateFull(addDays(dragState.originalEndDate,days))}`);
+    } else {
+      const newW = Math.max(ganttMeta.COL_W, dragState.originalWidth+days*ganttMeta.COL_W);
+      dragState.barEl.style.width = newW+'px';
+      dragState.currentDeltaDays = Math.round((newW-dragState.originalWidth)/ganttMeta.COL_W);
+      showTooltip(e, `<i class="bi bi-arrow-right-short"></i> 終了: ${fmtDateFull(addDays(dragState.originalEndDate,dragState.currentDeltaDays))}`);
+    }
+  } else if (type==='reorder') {
+    const ghost=document.getElementById('drag-ghost');
+    ghost.style.top=(e.clientY-18)+'px'; ghost.style.left=(e.clientX+12)+'px';
+    const rows=dragState.rows;
+    let ti=rows.length;
+    for(let i=0;i<rows.length;i++) { if(e.clientY<rows[i].midY){ti=i;break;} }
+    dragState.targetIndex=ti;
+    const ind=document.getElementById('drag-indicator'); ind.style.display='block';
+    let ref;
+    if(ti===0) ref=rows[0].rect;
+    else if(ti>=rows.length) { ref=rows[rows.length-1].rect; ind.style.top=(ref.bottom-1)+'px'; ind.style.left=ref.left+'px'; ind.style.width=ref.width+'px'; }
+    if(ti===0) { ind.style.top=(ref.top-2)+'px'; ind.style.left=ref.left+'px'; ind.style.width=ref.width+'px'; }
+    else if(ti<rows.length) { const p=rows[ti-1].rect,c=rows[ti].rect; ind.style.top=((p.bottom+c.top)/2-1)+'px'; ind.style.left=p.left+'px'; ind.style.width=p.width+'px'; }
+    rows.forEach(r=>{ r.el.style.opacity=r.id===dragState.taskId?'.35':'1'; });
+  }
+});
+
+document.addEventListener('mouseup', function(e) {
+  if (!dragState) return;
+  const { type } = dragState;
+  if (type==='move'&&dragState.currentDaysDelta!==0) {
+    const data=loadData(); const proj=data.projects.find(p=>p.id===currentProjectId);
+    const task=proj&&findTask(proj.tasks,dragState.taskId);
+    if(task){task.startDate=addDays(dragState.originalStartDate,dragState.currentDaysDelta);task.endDate=addDays(dragState.originalEndDate,dragState.currentDaysDelta);saveData(data);}
+    renderMain();
+  } else if (type==='resize'&&dragState.currentDeltaDays!==0) {
+    const data=loadData(); const proj=data.projects.find(p=>p.id===currentProjectId);
+    const task=proj&&findTask(proj.tasks,dragState.taskId);
+    if(task){const ne=addDays(dragState.originalEndDate,dragState.currentDeltaDays);if(ne>=task.startDate){task.endDate=ne;saveData(data);}}
+    renderMain();
+  } else if (type==='reorder') {
+    document.getElementById('drag-ghost').style.display='none';
+    document.getElementById('drag-indicator').style.display='none';
+    dragState.rows.forEach(r=>r.el.style.opacity='');
+    if(dragState.targetIndex!==null){
+      const data=loadData(); const proj=data.projects.find(p=>p.id===currentProjectId);
+      if(proj){
+        const fi=proj.tasks.findIndex(t=>t.id===dragState.taskId);
+        if(fi!==-1){const[t]=proj.tasks.splice(fi,1);let ti=dragState.targetIndex;if(fi<ti)ti--;proj.tasks.splice(ti,0,t);saveData(data);renderMain();}
+      }
+    }
+  } else {
+    if(dragState.barEl){dragState.barEl.style.opacity='';dragState.barEl.style.zIndex='';dragState.barEl.style.boxShadow='';}
+  }
+  hideTooltip(); document.body.classList.remove('dragging-active'); document.body.style.cursor=''; dragState=null;
+});
+
+function showTooltip(e,text){const t=document.getElementById('drag-tooltip');t.style.display='block';t.style.left=(e.clientX+14)+'px';t.style.top=(e.clientY-38)+'px';t.textContent=text;}
+function hideTooltip(){document.getElementById('drag-tooltip').style.display='none';}
+
+// ================================================================
+// Color Picker
+// ================================================================
+function renderColorPicker(containerId, colors, selected, kind) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = colors.map(c=>`
+    <div onclick="pickColor('${containerId}','${c}','${kind}')"
+         style="width:28px;height:28px;border-radius:50%;background:${c};cursor:pointer;border:3px solid ${c===selected?'white':'transparent'};box-shadow:${c===selected?`0 0 0 2.5px ${c}`:'none'};transition:all .15s;flex-shrink:0;"></div>
+  `).join('');
+}
+function pickColor(containerId, color, kind) {
+  if (kind==='project') selectedProjectColor=color;
+  else selectedTaskColor=color;
+  renderColorPicker(containerId, kind==='project'?PROJECT_COLORS:TASK_COLORS, color, kind);
+}
+
+// ================================================================
+// Date helpers
+// ================================================================
+function toDateStr(d){return d.toISOString().slice(0,10);}
+function addDays(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return toDateStr(d);}
+function diffDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);}
+function isWeekend(s){const d=new Date(s+'T00:00:00');return d.getDay()===0||d.getDay()===6;}
+function fmtMonth(s){const d=new Date(s+'T00:00:00');return `${d.getFullYear()}年${d.getMonth()+1}月`;}
+function fmtDate(s){if(!s)return'';const d=new Date(s+'T00:00:00');return `${d.getMonth()+1}/${d.getDate()}`;}
+function fmtDateFull(s){if(!s)return'';const d=new Date(s+'T00:00:00');return `${d.getMonth()+1}月${d.getDate()}日`;}
+
+// ================================================================
+// Misc
+// ================================================================
+function esc(s){if(!s)return'';return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function now(){return new Date().toISOString();}
+function avatarColor(name){const c=['#4F46E5','#7C3AED','#DB2777','#DC2626','#D97706','#059669','#0284C7','#0891B2'];if(!name)return'#9CA3AF';let h=0;for(let i=0;i<name.length;i++)h=name.charCodeAt(i)+h*31;return c[Math.abs(h)%c.length];}
+
+// ================================================================
+// Keyboard
+// ================================================================
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){closeTaskModal();closeProjectModal();}
+  if(e.key==='Enter'&&document.getElementById('project-modal').style.display==='flex')saveProject();
+});
+// ページロード時に保存済みセッションがあれば自動復元
+tryAutoLogin();
+
+document.getElementById('username-input').addEventListener('keydown', e=>{if(e.key==='Enter')document.getElementById('password-input').focus();});
+document.getElementById('password-input').addEventListener('keydown', e=>{if(e.key==='Enter') loginMode==='register' ? document.getElementById('password-confirm-input').focus() : login();});
+document.getElementById('password-confirm-input').addEventListener('keydown', e=>{if(e.key==='Enter')login();});
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeAdminPanel(); });
+
+// ================================================================
+// Admin Panel
+// ================================================================
+async function openAdminPanel() {
+  document.getElementById('admin-modal').style.display = 'flex';
+  document.getElementById('admin-pw-result').style.display = 'none';
+  await loadAdminUsers();
+}
+function closeAdminPanel() {
+  document.getElementById('admin-modal').style.display = 'none';
+}
+async function loadAdminUsers() {
+  const content = document.getElementById('admin-panel-content');
+  content.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-secondary);">読み込み中...</div>';
+  document.getElementById('admin-pw-result').style.display = 'none';
+  try {
+    const res = await fetch('/api/admin/users', {
+      headers: { 'Authorization': 'Bearer ' + authToken }
+    });
+    if (!res.ok) { content.innerHTML = '<p style="color:#EF4444;padding:16px;">取得に失敗しました</p>'; return; }
+    const users = await res.json();
+    renderAdminUserTable(users);
+  } catch (e) {
+    content.innerHTML = '<p style="color:#EF4444;padding:16px;">サーバーに接続できません</p>';
+  }
+}
+function renderAdminUserTable(users) {
+  const content = document.getElementById('admin-panel-content');
+  if (!users.length) { content.innerHTML = '<p style="padding:16px;color:var(--text-secondary);">ユーザーがいません</p>'; return; }
+  const rows = users.map(u => {
+    const isSelf    = u.username === currentUser;
+    const isAdminU  = u.is_admin;
+    const isPartner = (u.user_type || 'employee') === 'partner';
+    const joined    = new Date(u.created_at).toLocaleDateString('ja-JP');
+    const badge     = isAdminU ? `<span class="admin-badge">ADMIN</span>` : '';
+    const selfNote  = isSelf ? `<span style="font-size:10px;color:var(--text-secondary);margin-left:4px;">(自分)</span>` : '';
+    const typeBadge = isPartner
+      ? `<span class="type-badge-partner"><i class="bi bi-briefcase"></i> パートナー</span>`
+      : `<span class="type-badge-employee"><i class="bi bi-building"></i> 社員</span>`;
+    const typeBtn   = !isSelf
+      ? `<button class="btn btn-ghost btn-xs" onclick="adminSetUserType(${u.id},'${esc(u.username)}','${isPartner?'employee':'partner'}')" title="${isPartner?'社員に変更':'パートナーに変更'}"><i class="bi bi-arrow-left-right"></i> ${isPartner?'社員へ':'パートナーへ'}</button>`
+      : '';
+    const adminBtn  = !isSelf ? `<button class="btn btn-ghost btn-xs" onclick="adminToggleAdmin(${u.id},'${esc(u.username)}')" title="${isAdminU?'管理者を解除':'管理者に昇格'}"><i class="bi ${isAdminU?'bi-shield-minus':'bi-shield-plus'}"></i></button>` : '';
+    const resetBtn  = `<button class="btn btn-ghost btn-xs" onclick="adminResetPassword(${u.id},'${esc(u.username)}')" title="パスワードリセット"><i class="bi bi-key-fill"></i></button>`;
+    const delBtn    = !isSelf && !isAdminU ? `<button class="btn btn-ghost btn-xs" style="color:#EF4444;" onclick="adminDeleteUser(${u.id},'${esc(u.username)}')" title="削除"><i class="bi bi-trash-fill"></i></button>` : '';
+    return `<tr>
+      <td><div style="display:flex;align-items:center;gap:6px;">${avatarHtml(u.username)}${esc(u.username)}${badge}${selfNote}</div></td>
+      <td>${typeBadge}</td>
+      <td style="color:var(--text-secondary);">${joined}</td>
+      <td><div style="display:flex;gap:4px;flex-wrap:wrap;">${typeBtn}${adminBtn}${resetBtn}${delBtn}</div></td>
+    </tr>`;
+  }).join('');
+  content.innerHTML = `
+    <table class="user-table">
+      <thead><tr>
+        <th>ユーザー名</th>
+        <th>種別</th>
+        <th>登録日</th>
+        <th>操作</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+function avatarHtml(name) {
+  const c = avatarColor(name);
+  const ch = name ? name[0].toUpperCase() : '?';
+  return `<span style="width:24px;height:24px;border-radius:50%;background:${c};display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:white;flex-shrink:0;">${ch}</span>`;
+}
+async function adminDeleteUser(id, username) {
+  if (!confirm(`「${username}」を削除しますか？\nこのユーザーのプロジェクトデータもすべて失われます。`)) return;
+  try {
+    const res = await fetch(`/api/admin/users/${id}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': 'Bearer ' + authToken }
+    });
+    const json = await res.json();
+    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    await loadAdminUsers();
+  } catch (e) { alert('サーバーエラー'); }
+}
+async function adminResetPassword(id, username) {
+  if (!confirm(`「${username}」のパスワードをリセットしますか？\n仮パスワードが生成されます。`)) return;
+  try {
+    const res = await fetch(`/api/admin/users/${id}/reset-password`, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + authToken }
+    });
+    const json = await res.json();
+    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    document.getElementById('admin-pw-value').textContent = json.tempPassword;
+    document.getElementById('admin-pw-result').style.display = 'block';
+    document.getElementById('admin-pw-result').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { alert('サーバーエラー'); }
+}
+async function adminToggleAdmin(id, username) {
+  const target = username;
+  if (!confirm(`「${target}」の管理者権限を変更しますか？`)) return;
+  try {
+    const res = await fetch(`/api/admin/users/${id}/toggle-admin`, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + authToken }
+    });
+    const json = await res.json();
+    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    await loadAdminUsers();
+  } catch (e) { alert('サーバーエラー'); }
+}
+// ================================================================
+// 自動ログイン（リロード・戻るボタン対応）
+// ================================================================
+async function tryAutoLogin() {
+  const savedToken = localStorage.getItem('gantt_token');
+  const savedUser  = localStorage.getItem('gantt_user');
+  if (!savedToken || !savedUser) return; // 保存済みセッションなし → ログイン画面のまま
+
+  try {
+    // トークンの有効性をサーバーで検証しつつデータ取得
+    const [dataRes, usersRes] = await Promise.all([
+      fetch('/api/data',  { headers: { Authorization: `Bearer ${savedToken}` } }),
+      fetch('/api/users', { headers: { Authorization: `Bearer ${savedToken}` } })
+    ]);
+    if (!dataRes.ok) {
+      // トークン期限切れ・無効 → localStorage を削除してログイン画面を表示
+      localStorage.removeItem('gantt_token');
+      localStorage.removeItem('gantt_user');
+      return;
+    }
+    const user = JSON.parse(savedUser);
+    authToken   = savedToken;
+    appData     = await dataRes.json();
+    currentUser = user.username;
+    isAdmin     = user.isAdmin  || false;
+    userType    = user.userType || 'employee';
+    if (usersRes.ok) userList = await usersRes.json();
+    // ログイン画面を隠してアプリを表示（startApp の fetch は不要なのでUI部分だけ実行）
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('app').style.display = 'flex';
+    document.getElementById('header-username').textContent = currentUser;
+    document.getElementById('admin-btn').style.display  = isAdmin ? '' : 'none';
+    document.getElementById('admin-chip').style.display = isAdmin ? '' : 'none';
+    const partnerChip = document.getElementById('partner-chip');
+    if (partnerChip) partnerChip.style.display = userType === 'partner' ? '' : 'none';
+    renderAll();
+  } catch (e) {
+    // ネットワークエラー等 → ログイン画面のまま
+    console.warn('[auto-login] 復元に失敗:', e);
+  }
+}
+
+async function adminSetUserType(id, username, newType) {
+  const label = newType === 'partner' ? 'パートナー' : '社員';
+  if (!confirm(`「${username}」の種別を「${label}」に変更しますか？`)) return;
+  try {
+    const res = await fetch(`/api/admin/users/${id}/set-type`, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userType: newType })
+    });
+    const json = await res.json();
+    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    await loadAdminUsers();
+  } catch (e) { alert('サーバーエラー'); }
+}
+</script>
+</body>
+</html>
