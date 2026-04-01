@@ -1017,8 +1017,9 @@ function renderSidebar() {
   const list = document.getElementById('project-list');
   // Don't show employee-only projects to partners
   const visibleProjects = data.projects.filter(p => userType !== 'partner' || p.visibility !== 'employee_only');
-  const active   = visibleProjects.filter(p=>!p.archived);
-  const archived = visibleProjects.filter(p=> p.archived);
+  const sortByName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  const active   = visibleProjects.filter(p=>!p.archived).sort(sortByName);
+  const archived = visibleProjects.filter(p=> p.archived).sort(sortByName);
 
   let html = '';
   if (!active.length) {
