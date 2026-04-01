@@ -1443,9 +1443,11 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
   let memberNames = Object.keys(memberMap).sort((a,b)=>
     a==='Unassigned'?1 : b==='Unassigned'?-1 : a.localeCompare(b,'ja'));
 
-  // Apply member filter
+  // Apply member filter (Unassigned is hidden by default unless explicitly selected)
   if (overviewMemberFilter) {
     memberNames = memberNames.filter(n => n === overviewMemberFilter);
+  } else {
+    memberNames = memberNames.filter(n => n !== 'Unassigned');
   }
 
   if (!allDates.length || !Object.keys(memberMap).length) {
@@ -1723,7 +1725,10 @@ function renderGantt(proj) {
           ${task.assignee ? `<div class="avatar" style="background:${aColor};width:${depth===0?22:18}px;height:${depth===0?22:18}px;font-size:${depth===0?10:9}px;">${initials}</div>` : `<div style="width:${depth===0?22:18}px;flex-shrink:0;"></div>`}
           <div style="flex:1;min-width:0;">
             <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};">${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</div>
-            ${task.assignee?`<div style="font-size:10px;color:#9CA3AF;">${esc(task.assignee)}</div>`:''}
+            <div style="display:flex;align-items:center;gap:6px;margin-top:1px;">
+              ${task.assignee?`<span style="font-size:10px;color:#9CA3AF;">${esc(task.assignee)}</span>`:''}
+              <span style="font-size:10px;color:#B0B4BE;">${fmtDate(task.startDate)}–${fmtDate(task.endDate)}</span>
+            </div>
           </div>
           <div style="display:flex;gap:2px;flex-shrink:0;">
             ${depth===0?`<button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;" onclick="openTaskModal(null,'${task.id}')" title="Add subtask"><i class="bi bi-diagram-3"></i></button>`:''}
@@ -2031,7 +2036,7 @@ function pickColor(containerId, color, kind) {
 // ================================================================
 // Date helpers
 // ================================================================
-function toDateStr(d){return d.toISOString().slice(0,10);}
+function toDateStr(d){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
 function addDays(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return toDateStr(d);}
 function diffDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);}
 function isWeekend(s){const d=new Date(s+'T00:00:00');return d.getDay()===0||d.getDay()===6;}
