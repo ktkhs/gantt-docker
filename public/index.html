@@ -43,7 +43,9 @@
     .user-chip-menu-item i { font-size:14px; width:16px; text-align:center; }
     .main-layout { display:flex; flex:1; overflow:hidden; }
 
-    aside { width:250px; background:white; border-right:1px solid var(--border); padding:20px 14px; overflow-y:auto; flex-shrink:0; height:calc(100vh - 58px); position:sticky; top:58px; }
+    aside { width:250px; min-width:150px; max-width:480px; background:white; border-right:1px solid var(--border); padding:20px 14px; overflow-y:auto; flex-shrink:0; height:calc(100vh - 58px); position:sticky; top:58px; }
+    .sidebar-resize-handle { width:5px; cursor:col-resize; background:transparent; flex-shrink:0; position:relative; z-index:10; transition:background .15s; }
+    .sidebar-resize-handle:hover, .sidebar-resize-handle.dragging { background:var(--primary); opacity:.35; }
     .sidebar-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; padding:0 4px; }
     .sidebar-title { font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em; }
     .project-item { padding:9px 12px; border-radius:9px; cursor:pointer; display:flex; align-items:center; gap:8px; margin-bottom:3px; transition:all .15s; }
@@ -138,15 +140,15 @@
 
     .task-table { width:100%; border-collapse:collapse; table-layout:fixed; }
     .task-table col.col-drag    { width:36px; }
-    .task-table col.col-task    { width:14%; }
-    .task-table col.col-assignee{ width:10%; }
-    .task-table col.col-start   { width:6%; }
-    .task-table col.col-end     { width:6%; }
-    .task-table col.col-days    { width:5%; }
-    .task-table col.col-progress{ width:7%; }
-    .task-table col.col-status  { width:8%; }
-    .task-table col.col-actions { width:8%; }
-    .task-table col.col-memo    { width:32%; }
+    .task-table col.col-task    { width:22%; }
+    .task-table col.col-assignee{ width:14%; }
+    .task-table col.col-start   { width:8%; }
+    .task-table col.col-end     { width:8%; }
+    .task-table col.col-days    { width:6%; }
+    .task-table col.col-progress{ width:9%; }
+    .task-table col.col-status  { width:10%; }
+    .task-table col.col-actions { width:100px; }
+    .task-table col.col-memo    { /* width auto: absorbs remaining space */ }
     /* Column picker */
     .col-picker-wrap { position:relative; display:inline-block; }
     .col-picker-btn  { display:inline-flex;align-items:center;gap:5px;padding:3px 10px;font-size:11px;font-weight:600;color:var(--primary);background:var(--primary-light);border:none;border-radius:6px;cursor:pointer;white-space:nowrap; }
@@ -274,6 +276,7 @@
       </div>
       <div id="project-list"></div>
     </aside>
+    <div class="sidebar-resize-handle" id="sidebar-resize-handle"></div>
     <main id="main-area">
       <div class="empty-state"><div class="empty-icon"><i class="bi bi-clipboard3" style="font-size:48px;color:#CED0D4;"></i></div><h3>Select a project</h3></div>
     </main>
@@ -336,11 +339,10 @@
             <input class="form-input" id="task-name-input" placeholder="e.g. Create design draft" maxlength="60">
           </div>
           <div class="form-group">
-            <label class="form-label">Assignee <span style="color:#EF4444;font-size:12px;">*</span></label>
+            <label class="form-label">Assignee</label>
             <select class="form-input" id="task-assignee-input">
               <option value="">— Unassigned —</option>
             </select>
-            <div id="task-assignee-error" style="display:none;color:#EF4444;font-size:12px;margin-top:4px;"><i class="bi bi-exclamation-circle-fill"></i> Please select an assignee</div>
           </div>
           <div class="form-row">
             <div class="form-group">
@@ -545,6 +547,7 @@ let dragState  = null;
 let showOverview       = false;           // 全体概要モード
 let overviewSubView    = 'project';       // 'project' | 'member'
 let overviewMemberFilter  = null;          // null = 全員, string = 特定メンバー名
+let overviewTodayFilter   = true;          // true = 今日のタスクのみ表示
 let projectMemberFilter   = null;          // プロジェクト内担当者フィルター
 let summaryCardsOpen      = false;         // サマリーカードの開閉状態
 // List view optional columns (false = hidden by default)
@@ -695,6 +698,10 @@ function switchOverviewSub(v) {
 }
 function setMemberFilter(name) {
   overviewMemberFilter = name;
+  renderOverviewPage();
+}
+function toggleTodayFilter() {
+  overviewTodayFilter = !overviewTodayFilter;
   renderOverviewPage();
 }
 function setProjectMemberFilter(name) {
@@ -935,7 +942,6 @@ function openTaskModal(taskId=null, parentId=null) {
 }
 function closeTaskModal() {
   document.getElementById('task-modal').style.display='none';
-  document.getElementById('task-assignee-error').style.display='none';
   editingTaskId=null; currentParentId=null;
 }
 function saveTask() {
@@ -945,15 +951,7 @@ function saveTask() {
   const end      = document.getElementById('task-end-input').value;
   const progress = parseInt(document.getElementById('task-progress-input').value);
   const memo     = document.getElementById('task-memo-input').value.trim();
-  const assigneeError = document.getElementById('task-assignee-error');
-  if (!name)     { shake(document.getElementById('task-name-input')); return; }
-  if (!assignee) {
-    assigneeError.style.display = 'block';
-    shake(document.getElementById('task-assignee-input'));
-    return;
-  } else {
-    assigneeError.style.display = 'none';
-  }
+  if (!name) { shake(document.getElementById('task-name-input')); return; }
   if (!start) { shake(document.getElementById('task-start-input')); return; }
   if (!end)   { shake(document.getElementById('task-end-input')); return; }
   if (start > end) { alert('End date must be on or after start date'); return; }
@@ -1495,7 +1493,11 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
   // Build all member rows
   let rowsHTML = '';
   memberNames.forEach(name => {
-    const tasks = memberMap[name]; // [{task, proj}]
+    const allTasks = memberMap[name]; // [{task, proj}]
+    const tasks = overviewTodayFilter
+      ? allTasks.filter(({task}) => task.startDate <= todayStr && task.endDate >= todayStr)
+      : allTasks;
+    if (!tasks.length) return;
     const mColor = name==='Unassigned' ? '#9CA3AF' : avatarColor(name);
     const mAvg   = Math.round(tasks.reduce((s,{task})=>s+task.progress,0)/tasks.length);
     const mDone  = tasks.filter(({task})=>task.progress===100).length;
@@ -1575,6 +1577,11 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
         <span><i class="bi bi-person-fill"></i> Header row = aggregated per member</span>
         <span>Click any task row to navigate to the project</span>
         <span style="color:#EF4444;">│ Red line = today</span>
+        <span style="margin-left:auto;">
+          <button onclick="toggleTodayFilter()" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1.5px solid ${overviewTodayFilter?'var(--primary)':'var(--border)'};background:${overviewTodayFilter?'var(--primary-light)':'white'};color:${overviewTodayFilter?'var(--primary)':'var(--text-secondary)'};cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+            <i class="bi bi-calendar-check"></i> Today Only: ${overviewTodayFilter?'ON':'OFF'}
+          </button>
+        </span>
       </div>
       <!-- Month header -->
       <div style="display:flex;border-bottom:1px solid #EFEFEF;background:#F9FAFB;">
@@ -2615,6 +2622,34 @@ async function submitSelfPassword() {
     errEl.style.display = 'block';
   }
 }
+
+// Sidebar resize
+(function() {
+  const handle = document.getElementById('sidebar-resize-handle');
+  const sidebar = document.querySelector('aside');
+  let dragging = false, startX = 0, startWidth = 0;
+  handle.addEventListener('mousedown', e => {
+    dragging = true;
+    startX = e.clientX;
+    startWidth = sidebar.offsetWidth;
+    handle.classList.add('dragging');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const newWidth = Math.min(480, Math.max(150, startWidth + (e.clientX - startX)));
+    sidebar.style.width = newWidth + 'px';
+  });
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove('dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+})();
 </script>
 </body>
 </html>
