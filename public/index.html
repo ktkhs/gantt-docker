@@ -136,7 +136,27 @@
     .badge-in-progress { background:#EEF2FF; color:var(--primary); }
     .badge-done { background:#ECFDF5; color:#059669; }
 
-    .task-table { width:100%; border-collapse:collapse; }
+    .task-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+    .task-table col.col-drag    { width:36px; }
+    .task-table col.col-task    { width:14%; }
+    .task-table col.col-assignee{ width:10%; }
+    .task-table col.col-start   { width:6%; }
+    .task-table col.col-end     { width:6%; }
+    .task-table col.col-days    { width:5%; }
+    .task-table col.col-progress{ width:7%; }
+    .task-table col.col-status  { width:8%; }
+    .task-table col.col-actions { width:8%; }
+    .task-table col.col-memo    { width:32%; }
+    /* Column picker */
+    .col-picker-wrap { position:relative; display:inline-block; }
+    .col-picker-btn  { display:inline-flex;align-items:center;gap:5px;padding:3px 10px;font-size:11px;font-weight:600;color:var(--primary);background:var(--primary-light);border:none;border-radius:6px;cursor:pointer;white-space:nowrap; }
+    .col-picker-btn:hover { background:#DBEAFE; }
+    .col-picker-dropdown { display:none;position:absolute;top:calc(100% + 4px);right:0;background:white;border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.12);z-index:400;padding:8px 0;min-width:150px; }
+    .col-picker-wrap:focus-within .col-picker-dropdown,
+    .col-picker-wrap.open .col-picker-dropdown { display:block; }
+    .col-picker-item { display:flex;align-items:center;gap:8px;padding:7px 16px;font-size:12px;font-weight:500;color:var(--text);cursor:pointer;user-select:none; }
+    .col-picker-item:hover { background:var(--primary-light); }
+    .col-picker-item input[type=checkbox] { accent-color:var(--primary);width:14px;height:14px;cursor:pointer; }
     .task-table th { padding:10px 16px; text-align:left; font-size:11px; font-weight:700; color:var(--text-secondary); background:#F9FAFB; border-bottom:2px solid var(--border); text-transform:uppercase; letter-spacing:.04em; }
     .task-table td { padding:11px 16px; border-bottom:1px solid #F3F4F6; vertical-align:middle; }
     .task-table tr:last-child td { border-bottom:none; }
@@ -297,49 +317,56 @@
 
 <!-- Task Modal -->
 <div id="task-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeTaskModal()">
-  <div class="modal">
+  <div class="modal" style="width:780px;">
     <div class="modal-header">
       <span class="modal-title" id="task-modal-title">Add Task</span>
       <button class="btn btn-ghost" onclick="closeTaskModal()">✕</button>
     </div>
-    <div class="modal-body">
+    <div class="modal-body" style="padding-bottom:8px;">
       <!-- parent badge shown for child tasks -->
       <div id="parent-badge" style="display:none;margin-bottom:16px;padding:8px 12px;background:#F0F4FF;border-radius:8px;font-size:12px;color:var(--primary);font-weight:600;">
         <i class="bi bi-diagram-3"></i> Subtask of <span id="parent-badge-name"></span>
       </div>
-      <div class="form-group">
-        <label class="form-label">Task Name <span style="color:#EF4444">*</span></label>
-        <input class="form-input" id="task-name-input" placeholder="e.g. Create design draft" maxlength="60">
-      </div>
-      <div class="form-group">
-        <label class="form-label">Assignee <span style="color:#EF4444;font-size:12px;">*</span></label>
-        <select class="form-input" id="task-assignee-input">
-          <option value="">— Unassigned —</option>
-        </select>
-        <div id="task-assignee-error" style="display:none;color:#EF4444;font-size:12px;margin-top:4px;"><i class="bi bi-exclamation-circle-fill"></i> Please select an assignee</div>
-      </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Start Date <span style="color:#EF4444">*</span></label>
-          <input class="form-input" type="date" id="task-start-input">
+      <!-- 2-column layout -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start;">
+        <!-- Left: form fields -->
+        <div>
+          <div class="form-group">
+            <label class="form-label">Task Name <span style="color:#EF4444">*</span></label>
+            <input class="form-input" id="task-name-input" placeholder="e.g. Create design draft" maxlength="60">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Assignee <span style="color:#EF4444;font-size:12px;">*</span></label>
+            <select class="form-input" id="task-assignee-input">
+              <option value="">— Unassigned —</option>
+            </select>
+            <div id="task-assignee-error" style="display:none;color:#EF4444;font-size:12px;margin-top:4px;"><i class="bi bi-exclamation-circle-fill"></i> Please select an assignee</div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Start Date <span style="color:#EF4444">*</span></label>
+              <input class="form-input" type="date" id="task-start-input">
+            </div>
+            <div class="form-group">
+              <label class="form-label">End Date <span style="color:#EF4444">*</span></label>
+              <input class="form-input" type="date" id="task-end-input">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Progress: <span id="progress-display" style="color:var(--primary);font-weight:800;">0</span>%</label>
+            <input type="range" id="task-progress-input" min="0" max="100" step="25" value="0"
+              oninput="document.getElementById('progress-display').textContent=this.value;document.getElementById('modal-progress-bar').style.width=this.value+'%'">
+            <div style="display:flex;justify-content:space-between;font-size:10px;color:#9CA3AF;margin-top:2px;padding:0 2px;">
+              <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+            </div>
+            <div class="progress-outer" style="margin-top:4px;"><div class="progress-inner" id="modal-progress-bar" style="width:0%"></div></div>
+          </div>
         </div>
-        <div class="form-group">
-          <label class="form-label">End Date <span style="color:#EF4444">*</span></label>
-          <input class="form-input" type="date" id="task-end-input">
+        <!-- Right: memo -->
+        <div style="display:flex;flex-direction:column;height:100%;">
+          <label class="form-label"><i class="bi bi-sticky"></i> Notes</label>
+          <textarea class="form-input memo-textarea" id="task-memo-input" placeholder="Enter notes or additional information..." style="flex:1;min-height:240px;resize:vertical;"></textarea>
         </div>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Progress: <span id="progress-display" style="color:var(--primary);font-weight:800;">0</span>%</label>
-        <input type="range" id="task-progress-input" min="0" max="100" step="25" value="0"
-          oninput="document.getElementById('progress-display').textContent=this.value;document.getElementById('modal-progress-bar').style.width=this.value+'%'">
-        <div style="display:flex;justify-content:space-between;font-size:10px;color:#9CA3AF;margin-top:2px;padding:0 2px;">
-          <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
-        </div>
-        <div class="progress-outer" style="margin-top:4px;"><div class="progress-inner" id="modal-progress-bar" style="width:0%"></div></div>
-      </div>
-      <div class="form-group">
-        <label class="form-label"><i class="bi bi-sticky"></i> Notes</label>
-        <textarea class="form-input memo-textarea" id="task-memo-input" placeholder="Enter notes or additional information..." rows="4"></textarea>
       </div>
     </div>
     <div class="modal-footer">
@@ -352,6 +379,62 @@
 <div id="drag-ghost">⠿ Task</div>
 <div id="drag-indicator"></div>
 <div id="drag-tooltip"></div>
+
+<!-- ================================================================
+     CSV Import Modal
+     ================================================================ -->
+<div id="csv-import-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeCsvImportModal()">
+  <div class="modal" style="width:660px;">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title"><i class="bi bi-upload"></i> Import Tasks from CSV</div>
+        <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">Tasks will be appended to the current project</div>
+      </div>
+      <button class="btn btn-ghost" onclick="closeCsvImportModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <!-- Template download -->
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#F0F4FF;border-radius:10px;margin-bottom:16px;">
+        <span style="font-size:12px;color:var(--primary);font-weight:600;"><i class="bi bi-file-earmark-spreadsheet"></i> CSV format: name, assignee, startDate, endDate, progress, memo</span>
+        <button class="btn btn-ghost btn-sm" onclick="downloadCsvTemplate()" style="font-size:12px;color:var(--primary);"><i class="bi bi-download"></i> Download Template</button>
+      </div>
+      <!-- File input -->
+      <div class="form-group">
+        <label class="form-label">Select CSV File</label>
+        <input type="file" id="csv-file-input" accept=".csv" class="form-input" style="padding:8px;"
+          onchange="parseCsvFile(this)">
+      </div>
+      <!-- Preview -->
+      <div id="csv-preview-area" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <label class="form-label" style="margin:0;">Preview <span id="csv-preview-count" style="color:var(--primary);font-weight:800;"></span></label>
+          <span id="csv-error-count" style="font-size:11px;color:#EF4444;"></span>
+        </div>
+        <div style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;">
+          <table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead>
+              <tr style="background:#F9FAFB;position:sticky;top:0;">
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Task Name</th>
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Assignee</th>
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Start</th>
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">End</th>
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Progress</th>
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Memo</th>
+                <th style="padding:8px 12px;border-bottom:1px solid var(--border);"></th>
+              </tr>
+            </thead>
+            <tbody id="csv-preview-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="csv-import-error" style="display:none;color:#EF4444;font-size:12px;margin-top:8px;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeCsvImportModal()">Cancel</button>
+      <button class="btn btn-primary" id="csv-import-btn" onclick="importCsvTasks()" disabled style="opacity:.5;cursor:not-allowed;"><i class="bi bi-check-lg"></i> Import</button>
+    </div>
+  </div>
+</div>
 
 <!-- Admin Modal -->
 <!-- ================================================================
@@ -464,6 +547,8 @@ let overviewSubView    = 'project';       // 'project' | 'member'
 let overviewMemberFilter  = null;          // null = 全員, string = 特定メンバー名
 let projectMemberFilter   = null;          // プロジェクト内担当者フィルター
 let summaryCardsOpen      = false;         // サマリーカードの開閉状態
+// List view optional columns (false = hidden by default)
+let listColumns = { start:false, end:false, days:false, progress:false, status:false };
 const collapsedTasks = new Set();  // IDs of collapsed parent tasks
 
 // ================================================================
@@ -825,7 +910,7 @@ function openTaskModal(taskId=null, parentId=null) {
   const assigneeSel = document.getElementById('task-assignee-input');
   assigneeSel.innerHTML = '<option value="">— Unassigned —</option>' +
     userList.map(u => `<option value="${u.username}">${u.username}${u.user_type==='partner'?' (Partner)':''}</option>`).join('');
-  assigneeSel.value = task ? (task.assignee||'') : '';
+  assigneeSel.value = task ? (task.assignee||'') : currentUser;
   document.getElementById('task-memo-input').value = task ? (task.memo||'') : '';
 
   // Default dates: parent's dates if adding child, else today/+7
@@ -1019,6 +1104,8 @@ function renderMain() {
           <button class="view-btn ${currentView==='gantt'?'active':''}" onclick="switchView('gantt')"><i class="bi bi-bar-chart-line-fill"></i> Gantt</button>
           <button class="view-btn ${currentView==='list'?'active':''}" onclick="switchView('list')"><i class="bi bi-clipboard-check"></i> List</button>
         </div>
+        <button class="btn btn-secondary" onclick="exportCsvTasks()" title="Export tasks to CSV"><i class="bi bi-download"></i> Export CSV</button>
+        <button class="btn btn-secondary" onclick="openCsvImportModal()" title="Import tasks from CSV"><i class="bi bi-upload"></i> Import CSV</button>
         <button class="btn btn-primary" onclick="openTaskModal()"><i class="bi bi-plus-lg"></i> Add Task</button>
       </div>
     </div>
@@ -1705,6 +1792,7 @@ function renderList(proj) {
     const sl   = prog===100?'<i class="bi bi-check-circle-fill"></i> Done':prog>0?'<i class="bi bi-arrow-repeat"></i> In Progress':'<i class="bi bi-square"></i> Not Started';
     const hasChildren = task.children && task.children.length>0;
     const isCollapsed = collapsedTasks.has(task.id);
+    const c = listColumns;
 
     let rows = `<tr class="${isChild?'child-row':''}" data-row-id="${task.id}" data-task-name="${esc(task.name)}">
       <td style="padding:8px 8px 8px ${isChild?'40px':'12px'};">
@@ -1719,11 +1807,14 @@ function renderList(proj) {
         </div>
       </td>
       <td>${task.assignee?`<div style="display:flex;align-items:center;gap:5px;"><div class="avatar" style="background:${bg};width:20px;height:20px;font-size:9px;">${ini}</div><span style="font-size:12px;">${esc(task.assignee)}</span></div>`:'<span style="color:#9CA3AF;font-size:12px;">—</span>'}</td>
-      <td style="font-size:12px;">${fmtDate(task.startDate)}</td>
-      <td style="font-size:12px;">${fmtDate(task.endDate)}</td>
-      <td style="font-size:12px;color:#6B7280;">${days}d</td>
-      <td style="min-width:100px;"><div style="display:flex;align-items:center;gap:6px;"><div class="progress-outer" style="flex:1;height:6px;"><div class="progress-inner" style="width:${prog}%;background:${task.color};"></div></div><span style="font-size:10px;font-weight:700;color:${task.color};min-width:28px;">${prog}%</span></div></td>
-      <td><span class="badge ${sc}">${sl}</span></td>
+      ${c.start    ? `<td style="font-size:12px;">${fmtDate(task.startDate)}</td>` : ''}
+      ${c.end      ? `<td style="font-size:12px;">${fmtDate(task.endDate)}</td>` : ''}
+      ${c.days     ? `<td style="font-size:12px;color:#6B7280;">${days}d</td>` : ''}
+      ${c.progress ? `<td style="min-width:100px;"><div style="display:flex;align-items:center;gap:6px;"><div class="progress-outer" style="flex:1;height:6px;"><div class="progress-inner" style="width:${prog}%;background:${task.color};"></div></div><span style="font-size:10px;font-weight:700;color:${task.color};min-width:28px;">${prog}%</span></div></td>` : ''}
+      ${c.status   ? `<td><span class="badge ${sc}">${sl}</span></td>` : ''}
+      <td>
+        ${task.memo ? `<span style="font-size:13px;color:#6B7280;white-space:pre-wrap;word-break:break-word;line-height:1.4;">${esc(task.memo)}</span>` : ''}
+      </td>
       <td>
         <div style="display:flex;gap:3px;">
           ${!isChild?`<button class="btn btn-ghost btn-xs" onclick="openTaskModal(null,'${task.id}')" title="Add subtask"><i class="bi bi-diagram-3"></i></button>`:''}
@@ -1753,15 +1844,41 @@ function renderList(proj) {
     ? proj.tasks.filter(t => listTaskHasMatch(t))
     : proj.tasks;
 
+  const c = listColumns;
   el.innerHTML = `
     <div class="gantt-wrapper">
-      <div style="padding:9px 16px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-secondary);background:#FAFAFA;">
-        <i class="bi bi-lightbulb-fill"></i> Drag ⠿ to reorder &nbsp;·&nbsp; <i class="bi bi-chevron-down"></i><i class="bi bi-chevron-right"></i> to expand/collapse subtasks &nbsp;·&nbsp; <i class="bi bi-diagram-3"></i> to add a subtask
+      <div style="padding:9px 16px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-secondary);background:#FAFAFA;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <span><i class="bi bi-lightbulb-fill"></i> Drag ⠿ to reorder &nbsp;·&nbsp; <i class="bi bi-chevron-down"></i><i class="bi bi-chevron-right"></i> to expand/collapse subtasks &nbsp;·&nbsp; <i class="bi bi-diagram-3"></i> to add a subtask</span>
+        <div class="col-picker-wrap" id="col-picker-wrap">
+          <button class="col-picker-btn" onclick="toggleColPicker()"><i class="bi bi-layout-three-columns"></i> Columns <i class="bi bi-chevron-down" style="font-size:9px;"></i></button>
+          <div class="col-picker-dropdown" id="col-picker-dropdown">
+            <label class="col-picker-item"><input type="checkbox" ${c.start?'checked':''} onchange="toggleListCol('start',this.checked)"> Start</label>
+            <label class="col-picker-item"><input type="checkbox" ${c.end?'checked':''} onchange="toggleListCol('end',this.checked)"> End</label>
+            <label class="col-picker-item"><input type="checkbox" ${c.days?'checked':''} onchange="toggleListCol('days',this.checked)"> Days</label>
+            <label class="col-picker-item"><input type="checkbox" ${c.progress?'checked':''} onchange="toggleListCol('progress',this.checked)"> Progress</label>
+            <label class="col-picker-item"><input type="checkbox" ${c.status?'checked':''} onchange="toggleListCol('status',this.checked)"> Status</label>
+          </div>
+        </div>
       </div>
       <table class="task-table">
+        <colgroup>
+          <col class="col-drag"><col class="col-task"><col class="col-assignee">
+          ${c.start?'<col class="col-start">':''}
+          ${c.end?'<col class="col-end">':''}
+          ${c.days?'<col class="col-days">':''}
+          ${c.progress?'<col class="col-progress">':''}
+          ${c.status?'<col class="col-status">':''}
+          <col class="col-memo"><col class="col-actions">
+        </colgroup>
         <thead><tr>
-          <th style="width:32px;"></th>
-          <th>Task</th><th>Assignee</th><th>Start</th><th>End</th><th>Days</th><th>Progress</th><th>Status</th><th></th>
+          <th></th>
+          <th>Task</th><th>Assignee</th>
+          ${c.start?'<th>Start</th>':''}
+          ${c.end?'<th>End</th>':''}
+          ${c.days?'<th>Days</th>':''}
+          ${c.progress?'<th>Progress</th>':''}
+          ${c.status?'<th>Status</th>':''}
+          <th>Memo</th><th></th>
         </tr></thead>
         <tbody>${visibleTasks.map(t=>taskRow(t,null,false)).join('')}</tbody>
       </table>
@@ -1928,6 +2045,7 @@ function avatarColor(name){const c=['#4F46E5','#7C3AED','#DB2777','#DC2626','#D9
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeTaskModal();closeProjectModal();}
   if(e.key==='Enter'&&document.getElementById('project-modal').style.display==='flex')saveProject();
+  if(e.key==='Enter'&&e.shiftKey&&document.getElementById('task-modal').style.display==='flex'){e.preventDefault();saveTask();}
 });
 // ページロード時に保存済みセッションがあれば自動復元
 tryAutoLogin();
@@ -2083,6 +2201,226 @@ async function tryAutoLogin() {
   } catch (e) {
     // Network error etc. → stay on login screen
     console.warn('[auto-login] Failed to restore session:', e);
+  }
+}
+
+// ================================================================
+// CSV Import
+// ================================================================
+let csvParsedTasks = []; // 解析済みタスク一時保存
+
+function openCsvImportModal() {
+  csvParsedTasks = [];
+  document.getElementById('csv-file-input').value = '';
+  document.getElementById('csv-preview-area').style.display = 'none';
+  document.getElementById('csv-import-error').style.display = 'none';
+  document.getElementById('csv-preview-body').innerHTML = '';
+  const btn = document.getElementById('csv-import-btn');
+  btn.disabled = true; btn.style.opacity = '.5'; btn.style.cursor = 'not-allowed';
+  document.getElementById('csv-import-modal').style.display = 'flex';
+}
+function closeCsvImportModal() {
+  document.getElementById('csv-import-modal').style.display = 'none';
+}
+
+function downloadCsvTemplate() {
+  const today = toDateStr(new Date());
+  const week  = toDateStr(new Date(Date.now() + 7 * 86400000));
+  const header = 'name,assignee,startDate,endDate,progress,memo';
+  const example = `Task A,${currentUser},${today},${week},0,Sample memo`;
+  const blob = new Blob([header + '\n' + example], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), { href: url, download: 'task_template.csv' });
+  a.click(); URL.revokeObjectURL(url);
+}
+
+function parseCsvFile(input) {
+  const errEl = document.getElementById('csv-import-error');
+  errEl.style.display = 'none';
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const lines = e.target.result.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim());
+      if (lines.length < 2) { showCsvError('CSV must have a header row and at least one task.'); return; }
+
+      // ヘッダーを解析（小文字・トリム）
+      const headers = parseCsvLine(lines[0]).map(h => h.toLowerCase().trim());
+      const nameIdx     = headers.indexOf('name');
+      const assigneeIdx = headers.indexOf('assignee');
+      const startIdx    = headers.indexOf('startdate');
+      const endIdx      = headers.indexOf('enddate');
+      const progressIdx = headers.indexOf('progress');
+      const memoIdx     = headers.indexOf('memo');
+
+      if (nameIdx === -1) { showCsvError('Column "name" is required in the CSV header.'); return; }
+
+      const today = toDateStr(new Date());
+      const week  = toDateStr(new Date(Date.now() + 7 * 86400000));
+
+      const validTasks = []; let errorCount = 0;
+      const rows = lines.slice(1).map((line, i) => {
+        const cols    = parseCsvLine(line);
+        const name    = (cols[nameIdx] || '').trim();
+        const assignee= assigneeIdx >= 0 ? (cols[assigneeIdx] || '').trim() : '';
+        const startDate = startIdx >= 0 ? (cols[startIdx] || '').trim() : today;
+        const endDate   = endIdx   >= 0 ? (cols[endIdx]   || '').trim() : week;
+        const progressRaw = progressIdx >= 0 ? parseInt(cols[progressIdx] || '0', 10) : 0;
+        const progress = [0,25,50,75,100].includes(progressRaw) ? progressRaw : 0;
+        const memo    = memoIdx >= 0 ? (cols[memoIdx] || '').trim() : '';
+
+        let errors = [];
+        if (!name) errors.push('name required');
+        if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) errors.push('invalid startDate');
+        if (endDate   && !/^\d{4}-\d{2}-\d{2}$/.test(endDate))   errors.push('invalid endDate');
+        const hasError = errors.length > 0;
+        if (hasError) errorCount++;
+        else validTasks.push({ name, assignee, startDate: startDate||today, endDate: endDate||week, progress, memo });
+
+        return { name, assignee, startDate: startDate||today, endDate: endDate||week, progress, memo, hasError, errors };
+      });
+
+      csvParsedTasks = validTasks;
+      renderCsvPreview(rows, errorCount);
+    } catch(e) { showCsvError('Failed to parse CSV: ' + e.message); }
+  };
+  reader.readAsText(file);
+}
+
+function parseCsvLine(line) {
+  // シンプルなCSVパーサー（ダブルクォート対応）
+  const result = []; let cur = ''; let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { if (inQ && line[i+1] === '"') { cur += '"'; i++; } else inQ = !inQ; }
+    else if (ch === ',' && !inQ) { result.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  result.push(cur);
+  return result;
+}
+
+function renderCsvPreview(rows, errorCount) {
+  const tbody = document.getElementById('csv-preview-body');
+  const countEl = document.getElementById('csv-preview-count');
+  const errCountEl = document.getElementById('csv-error-count');
+  const btn = document.getElementById('csv-import-btn');
+
+  countEl.textContent = `(${csvParsedTasks.length} valid task${csvParsedTasks.length!==1?'s':''})`;
+  errCountEl.textContent = errorCount > 0 ? `⚠ ${errorCount} row${errorCount>1?'s':''} skipped due to errors` : '';
+
+  tbody.innerHTML = rows.map(r => `
+    <tr style="background:${r.hasError?'#FEF2F2':'white'};">
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;${r.hasError?'color:#EF4444;':''}">
+        ${r.hasError?'<i class="bi bi-exclamation-circle-fill" style="color:#EF4444;margin-right:4px;"></i>':''}${r.name||'—'}
+        ${r.errors.length?`<div style="font-size:10px;color:#EF4444;">${r.errors.join(', ')}</div>`:''}
+      </td>
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;">${r.assignee||'—'}</td>
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;white-space:nowrap;">${r.startDate}</td>
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;white-space:nowrap;">${r.endDate}</td>
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;">${r.progress}%</td>
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${r.memo}">${r.memo||''}</td>
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;">${r.hasError?'<span style="color:#EF4444;font-size:11px;">Skip</span>':'<span style="color:#10B981;font-size:11px;">OK</span>'}</td>
+    </tr>`).join('');
+
+  document.getElementById('csv-preview-area').style.display = 'block';
+
+  const canImport = csvParsedTasks.length > 0;
+  btn.disabled = !canImport;
+  btn.style.opacity = canImport ? '1' : '.5';
+  btn.style.cursor  = canImport ? 'pointer' : 'not-allowed';
+}
+
+function showCsvError(msg) {
+  const el = document.getElementById('csv-import-error');
+  el.textContent = msg; el.style.display = 'block';
+}
+
+function importCsvTasks() {
+  if (!csvParsedTasks.length || !currentProjectId) return;
+  const data = loadData();
+  const proj = data.projects.find(p => p.id === currentProjectId);
+  if (!proj) return;
+
+  const colors = TASK_COLORS;
+  let colorIdx = proj.tasks.length;
+
+  csvParsedTasks.forEach(t => {
+    proj.tasks.push({
+      id:        'task-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
+      name:      t.name,
+      assignee:  t.assignee,
+      startDate: t.startDate,
+      endDate:   t.endDate,
+      progress:  t.progress,
+      memo:      t.memo,
+      color:     colors[colorIdx % colors.length],
+      children:  []
+    });
+    colorIdx++;
+  });
+
+  saveData(data);
+  closeCsvImportModal();
+  renderMain();
+}
+
+function exportCsvTasks() {
+  if (!currentProjectId) return;
+  const data = loadData();
+  const proj = data.projects.find(p => p.id === currentProjectId);
+  if (!proj || !proj.tasks.length) { alert('No tasks to export.'); return; }
+
+  // タスクを再帰的にフラット化（親→子の順）
+  function flattenTasks(tasks) {
+    const rows = [];
+    tasks.forEach(t => {
+      rows.push(t);
+      if (t.children && t.children.length) rows.push(...flattenTasks(t.children));
+    });
+    return rows;
+  }
+
+  // CSV用にセルをエスケープ（カンマ・改行・ダブルクォートを含む場合はクォート）
+  function csvCell(val) {
+    const s = String(val ?? '');
+    return /[,"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  const header = 'name,assignee,startDate,endDate,progress,memo';
+  const lines  = flattenTasks(proj.tasks).map(t =>
+    [t.name, t.assignee||'', t.startDate||'', t.endDate||'', t.progress??0, t.memo||'']
+      .map(csvCell).join(',')
+  );
+
+  const csv      = [header, ...lines].join('\n');
+  const blob     = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url      = URL.createObjectURL(blob);
+  const filename = `${proj.name.replace(/[\\/:*?"<>|]/g,'_')}_tasks.csv`;
+  const a        = Object.assign(document.createElement('a'), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ================================================================
+// List view column picker
+// ================================================================
+function toggleColPicker() {
+  const wrap = document.getElementById('col-picker-wrap');
+  if (wrap) wrap.classList.toggle('open');
+}
+// Close picker when clicking outside
+document.addEventListener('click', e => {
+  const wrap = document.getElementById('col-picker-wrap');
+  if (wrap && !wrap.contains(e.target)) wrap.classList.remove('open');
+});
+function toggleListCol(key, value) {
+  listColumns[key] = value;
+  if (currentProjectId) {
+    const data = loadData();
+    const proj = data.projects.find(p => p.id === currentProjectId);
+    if (proj && currentView === 'list') renderList(proj);
   }
 }
 
