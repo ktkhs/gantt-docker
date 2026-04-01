@@ -80,10 +80,10 @@ app.post('/api/auth/register', async (req, res) => {
     if (exists.rows.length > 0) return res.status(409).json({ error: 'このユーザー名は既に使われています' });
 
     const hash = await bcrypt.hash(password, 10);
-    // ← is_admin はトリガーが自動設定（初回ユーザーのみ TRUE）
+    // is_admin・user_type はトリガーが自動設定（初回ユーザーは admin=TRUE, user_type='employee'、以降は partner）
     const result = await pool.query(
-      'INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING id, username, is_admin, user_type, data',
-      [username, hash]
+      'INSERT INTO users (username, password_hash, user_type) VALUES ($1, $2, $3) RETURNING id, username, is_admin, user_type, data',
+      [username, hash, 'partner']
     );
     const user  = result.rows[0];
     const token = jwt.sign(
@@ -138,20 +138,59 @@ app.post('/api/auth/login', async (req, res) => {
 // POST /api/auth/change-password  パスワード変更（自分）
 app.post('/api/auth/change-password', authMiddleware, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
-  if (!currentPassword || !newPassword) return res.status(400).json({ error: 'パスワードを入力してください' });
-  if (newPassword.length < 6) return res.status(400).json({ error: '新しいパスワードは6文字以上にしてください' });
+  if (!currentPassword || !newPassword) return res.status(400).json({ error: 'Please enter your password' });
+  if (newPassword.length < 6) return res.status(400).json({ error: 'New password must be at least 6 characters' });
 
   try {
     const result = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
     const ok = await bcrypt.compare(currentPassword, result.rows[0].password_hash);
-    if (!ok) return res.status(401).json({ error: '現在のパスワードが違います' });
+    if (!ok) return res.status(401).json({ error: 'Current password is incorrect' });
 
     const hash = await bcrypt.hash(newPassword, 10);
     await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, req.user.id]);
-    res.json({ message: 'パスワードを変更しました' });
+    res.json({ message: 'Password changed successfully' });
   } catch (e) {
     console.error('[change-password]', e);
-    res.status(500).json({ error: 'サーバーエラー' });
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// POST /api/auth/change-username  ユーザー名変更（自分）
+app.post('/api/auth/change-username', authMiddleware, async (req, res) => {
+  const { newUsername } = req.body;
+  if (!newUsername || newUsername.length < 2) return res.status(400).json({ error: 'Username must be at least 2 characters' });
+
+  try {
+    const dup = await pool.query('SELECT id FROM users WHERE username = $1 AND id <> $2', [newUsername, req.user.id]);
+    if (dup.rows.length > 0) return res.status(409).json({ error: 'This username is already taken' });
+
+    const oldUsername = req.user.username;
+    await pool.query('UPDATE users SET username = $1 WHERE id = $2', [newUsername, req.user.id]);
+
+    // app_data 内の assignee を一括置換
+    const appDataResult = await pool.query('SELECT data FROM app_data WHERE id = 1');
+    if (appDataResult.rows.length > 0) {
+      const appData = appDataResult.rows[0].data;
+      function renameAssigneeInTasks(tasks) {
+        if (!Array.isArray(tasks)) return tasks;
+        return tasks.map(task => {
+          const updated = { ...task };
+          if (updated.assignee === oldUsername) updated.assignee = newUsername;
+          if (Array.isArray(updated.children)) updated.children = renameAssigneeInTasks(updated.children);
+          return updated;
+        });
+      }
+      const updatedData = {
+        ...appData,
+        projects: (appData.projects || []).map(proj => ({ ...proj, tasks: renameAssigneeInTasks(proj.tasks) }))
+      };
+      await pool.query('UPDATE app_data SET data = $1 WHERE id = 1', [JSON.stringify(updatedData)]);
+    }
+
+    res.json({ ok: true, oldUsername, newUsername });
+  } catch (e) {
+    console.error('[change-username]', e);
+    res.status(500).json({ error: 'Server error' });
   }
 });
 
@@ -288,6 +327,65 @@ app.post('/api/admin/users/:id/toggle-admin', authMiddleware, adminMiddleware, a
   } catch (e) {
     console.error('[admin/toggle-admin]', e);
     res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// POST /api/admin/users/:id/rename  ユーザー名変更（担当者データも一括更新）
+app.post('/api/admin/users/:id/rename', authMiddleware, adminMiddleware, async (req, res) => {
+  const targetId = parseInt(req.params.id, 10);
+  if (isNaN(targetId)) return res.status(400).json({ error: '無効なユーザーIDです' });
+
+  const { newUsername } = req.body;
+  if (!newUsername || newUsername.length < 2) return res.status(400).json({ error: 'Username must be at least 2 characters' });
+
+  try {
+    // 現在のユーザー名を取得
+    const target = await pool.query('SELECT id, username FROM users WHERE id = $1', [targetId]);
+    if (!target.rows.length) return res.status(404).json({ error: 'User not found' });
+    const oldUsername = target.rows[0].username;
+
+    if (oldUsername === newUsername) return res.json({ ok: true, username: newUsername });
+
+    // 重複チェック
+    const dup = await pool.query('SELECT id FROM users WHERE username = $1 AND id <> $2', [newUsername, targetId]);
+    if (dup.rows.length > 0) return res.status(409).json({ error: 'This username is already taken' });
+
+    // usersテーブルを更新
+    await pool.query('UPDATE users SET username = $1 WHERE id = $2', [newUsername, targetId]);
+
+    // app_data 内の assignee を一括置換（再帰的に子タスクも含む）
+    const appDataResult = await pool.query('SELECT data FROM app_data WHERE id = 1');
+    if (appDataResult.rows.length > 0) {
+      const appData = appDataResult.rows[0].data;
+
+      function renameAssigneeInTasks(tasks) {
+        if (!Array.isArray(tasks)) return tasks;
+        return tasks.map(task => {
+          const updated = { ...task };
+          if (updated.assignee === oldUsername) updated.assignee = newUsername;
+          if (Array.isArray(updated.children)) {
+            updated.children = renameAssigneeInTasks(updated.children);
+          }
+          return updated;
+        });
+      }
+
+      const updatedProjects = (appData.projects || []).map(proj => ({
+        ...proj,
+        tasks: renameAssigneeInTasks(proj.tasks)
+      }));
+      const updatedData = { ...appData, projects: updatedProjects };
+
+      await pool.query(
+        'UPDATE app_data SET data = $1 WHERE id = 1',
+        [JSON.stringify(updatedData)]
+      );
+    }
+
+    res.json({ ok: true, oldUsername, newUsername });
+  } catch (e) {
+    console.error('[admin/rename-user]', e);
+    res.status(500).json({ error: 'Server error' });
   }
 });
 

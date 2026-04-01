@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   username      VARCHAR(50) UNIQUE NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   is_admin      BOOLEAN NOT NULL DEFAULT FALSE,
-  user_type     VARCHAR(20) NOT NULL DEFAULT 'employee',
+  user_type     VARCHAR(20) NOT NULL DEFAULT 'partner',
   data          JSONB NOT NULL DEFAULT '{"projects":[]}'::jsonb,
   created_at    TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at    TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -44,7 +44,8 @@ RETURNS TRIGGER AS $$
 BEGIN
   -- テーブルにまだ誰もいなければ admin フラグを立てる
   IF (SELECT COUNT(*) FROM users) = 0 THEN
-    NEW.is_admin := TRUE;
+    NEW.is_admin   := TRUE;
+    NEW.user_type  := 'employee';
   END IF;
   RETURN NEW;
 END;

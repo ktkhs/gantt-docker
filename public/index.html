@@ -34,8 +34,13 @@
     #app { display:none; flex-direction:column; min-height:100vh; }
     header { background:white; border-bottom:1px solid var(--border); padding:0 24px; height:58px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:200; box-shadow:0 1px 4px rgba(0,0,0,.06); }
     .logo { font-size:18px; font-weight:800; background:linear-gradient(135deg,#1877F2 0%,#1565C0 100%); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
-    .user-chip { display:flex; align-items:center; gap:7px; padding:6px 14px; background:var(--primary-light); border-radius:20px; }
+    .user-chip { display:flex; align-items:center; gap:7px; padding:6px 14px; background:var(--primary-light); border-radius:20px; position:relative; cursor:pointer; user-select:none; }
     .user-chip span { font-size:13px; font-weight:600; color:var(--primary); }
+    .user-chip-menu { display:none; position:absolute; top:calc(100% + 6px); right:0; background:white; border:1px solid var(--border); border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,.13); min-width:190px; z-index:500; overflow:hidden; }
+    .user-chip:hover .user-chip-menu { display:block; }
+    .user-chip-menu-item { display:flex; align-items:center; gap:9px; padding:10px 16px; font-size:13px; font-weight:500; color:var(--text); cursor:pointer; transition:background .12s; white-space:nowrap; }
+    .user-chip-menu-item:hover { background:var(--primary-light); color:var(--primary); }
+    .user-chip-menu-item i { font-size:14px; width:16px; text-align:center; }
     .main-layout { display:flex; flex:1; overflow:hidden; }
 
     aside { width:250px; background:white; border-right:1px solid var(--border); padding:20px 14px; overflow-y:auto; flex-shrink:0; height:calc(100vh - 58px); position:sticky; top:58px; }
@@ -231,7 +236,13 @@
         <i class="bi bi-layers-fill"></i> Overview
       </button>
       <button class="btn admin-btn" id="admin-btn" onclick="openAdminPanel()" style="display:none;" title="User Management"><i class="bi bi-gear-fill"></i> Admin</button>
-      <div class="user-chip"><span><i class="bi bi-person-fill"></i> <span id="header-username"></span><span id="admin-chip" class="admin-badge" style="display:none;">ADMIN</span><span id="partner-chip" style="display:none;margin-left:5px;background:#F59E0B;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;">Partner</span></span></div>
+      <div class="user-chip">
+        <span><i class="bi bi-person-fill"></i> <span id="header-username"></span><span id="admin-chip" class="admin-badge" style="display:none;">ADMIN</span><span id="partner-chip" style="display:none;margin-left:5px;background:#F59E0B;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;">Partner</span> <i class="bi bi-chevron-down" style="font-size:10px;opacity:.6;"></i></span>
+        <div class="user-chip-menu">
+          <div class="user-chip-menu-item" onclick="openSelfRenameModal()"><i class="bi bi-person-badge"></i> Change Username</div>
+          <div class="user-chip-menu-item" onclick="openSelfPasswordModal()"><i class="bi bi-key-fill"></i> Change Password</div>
+        </div>
+      </div>
       <button class="btn btn-secondary btn-sm" onclick="logout()"><i class="bi bi-box-arrow-right"></i> Logout</button>
     </div>
   </header>
@@ -343,6 +354,61 @@
 <div id="drag-tooltip"></div>
 
 <!-- Admin Modal -->
+<!-- ================================================================
+     Self: Change Username Modal
+     ================================================================ -->
+<div id="self-rename-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeSelfRenameModal()">
+  <div class="modal" style="width:400px;max-width:95vw;">
+    <div class="modal-header">
+      <div class="modal-title"><i class="bi bi-person-badge"></i> Change Username</div>
+      <button class="btn btn-ghost" onclick="closeSelfRenameModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">New Username</label>
+        <input id="self-rename-input" type="text" class="form-control" placeholder="Enter new username (min 2 chars)" autocomplete="off">
+        <div id="self-rename-error" style="color:#EF4444;font-size:12px;margin-top:4px;display:none;"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeSelfRenameModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitSelfRename()"><i class="bi bi-check-lg"></i> Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================
+     Self: Change Password Modal
+     ================================================================ -->
+<div id="self-password-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeSelfPasswordModal()">
+  <div class="modal" style="width:400px;max-width:95vw;">
+    <div class="modal-header">
+      <div class="modal-title"><i class="bi bi-key-fill"></i> Change Password</div>
+      <button class="btn btn-ghost" onclick="closeSelfPasswordModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Current Password</label>
+        <input id="self-pw-current" type="password" class="form-control" placeholder="Enter current password" autocomplete="current-password">
+      </div>
+      <div class="form-group">
+        <label class="form-label">New Password</label>
+        <input id="self-pw-new" type="password" class="form-control" placeholder="At least 6 characters" autocomplete="new-password">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Confirm New Password</label>
+        <input id="self-pw-confirm" type="password" class="form-control" placeholder="Repeat new password" autocomplete="new-password">
+      </div>
+      <div id="self-pw-error" style="color:#EF4444;font-size:12px;margin-top:4px;display:none;"></div>
+      <div id="self-pw-success" style="color:#10B981;font-size:12px;margin-top:4px;display:none;">Password changed successfully.</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeSelfPasswordModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitSelfPassword()"><i class="bi bi-check-lg"></i> Save</button>
+    </div>
+  </div>
+</div>
+
 <div id="admin-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeAdminPanel()">
   <div class="modal" style="width:680px;max-width:95vw;">
     <div class="modal-header">
@@ -422,7 +488,7 @@ async function syncToServer(d) {
       body: JSON.stringify(d)
     });
   } catch (e) {
-    console.warn('[sync] サーバーへの保存に失敗しました', e);
+    console.warn('[sync] Failed to save to server', e);
   }
 }
 
@@ -1431,23 +1497,23 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
           </div>
         </div>
       </div>
-      <!-- 日付ヘッダー -->
+      <!-- Date header -->
       <div style="display:flex;border-bottom:2px solid #E5E7EB;background:#F9FAFB;">
         <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:5px 14px;display:flex;align-items:center;justify-content:space-between;">
-          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">担当者・プロジェクト</span>
-          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">進捗</span>
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">Assignee / Project</span>
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">Progress</span>
         </div>
         <div style="overflow-x:auto;flex:1;" id="mv-day-scroll">
           <div style="width:${totalW}px;display:flex;">${dateHdr}</div>
         </div>
       </div>
-      <!-- 行 -->
+      <!-- Rows -->
       <div style="overflow-x:auto;" id="mv-row-scroll">
         <div style="width:${INFO_W+totalW}px;">${rowsHTML}</div>
       </div>
     </div>`;
 
-  // スクロール同期
+  // Sync scroll
   const dayS=document.getElementById('mv-day-scroll');
   const rowS=document.getElementById('mv-row-scroll');
   const monS=document.getElementById('mv-month-scroll');
@@ -1467,7 +1533,7 @@ function flattenAll(tasks) {
 function renderGantt(proj) {
   const el = document.getElementById('content-area');
   if (!proj.tasks.length) {
-    el.innerHTML = `<div class="gantt-wrapper"><div class="empty-state"><div class="empty-icon"><i class="bi bi-file-text" style="font-size:48px;color:#CED0D4;"></i></div><h3>タスクがありません</h3><p>「＋ タスク追加」からタスクを追加してください</p></div></div>`;
+    el.innerHTML = `<div class="gantt-wrapper"><div class="empty-state"><div class="empty-icon"><i class="bi bi-file-text" style="font-size:48px;color:#CED0D4;"></i></div><h3>No tasks</h3><p>Click "+ Add Task" to add a task</p></div></div>`;
     return;
   }
 
@@ -1497,9 +1563,9 @@ function renderGantt(proj) {
     return `<div style="width:${COL_W}px;flex-shrink:0;text-align:center;padding:5px 0;font-size:10px;font-weight:${isToday?800:400};color:${isToday?'#EF4444':wknd?'#9CA3AF':'#9CA3AF'};border-right:1px solid #F0F0F0;background:${isToday?'rgba(239,68,68,.06)':wknd?'#FCFCFC':''};">${parseInt(d.slice(8))}</div>`;
   }).join('');
 
-  // Build flat rows with depth（フィルター適用）
+  // Build flat rows with depth (filter applied)
   const allRows = buildRows(proj.tasks);
-  // フィルター: 親タスクは自身または子孫が一致すれば表示、子タスクは自身が一致すれば表示
+  // Filter: show parent if self or any descendant matches; show child only if it matches directly
   function taskHasMatch(task) {
     if (task.assignee === projectMemberFilter) return true;
     if (task.children) return task.children.some(c => taskHasMatch(c));
@@ -1552,11 +1618,11 @@ function renderGantt(proj) {
       <div class="gantt-row depth-${depth}" data-row-id="${task.id}" data-task-name="${esc(task.name)}" style="min-height:${depth===0?50:40}px;">
         <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:${depth===0?'8px':'6px'} 8px;display:flex;align-items:center;gap:6px;padding-left:${8+indentPx}px;">
           ${depth===0
-            ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="ドラッグで並び替え">⠿</div>`
+            ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="Drag to reorder">⠿</div>`
             : `<div style="width:18px;flex-shrink:0;"></div>`
           }
           ${hasChildren
-            ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')" title="${isCollapsed?'展開':'折りたたむ'}"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>`
+            ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')" title="${isCollapsed?'Expand':'Collapse'}"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>`
             : `<div style="width:18px;flex-shrink:0;"></div>`
           }
           ${task.assignee ? `<div class="avatar" style="background:${aColor};width:${depth===0?22:18}px;height:${depth===0?22:18}px;font-size:${depth===0?10:9}px;">${initials}</div>` : `<div style="width:${depth===0?22:18}px;flex-shrink:0;"></div>`}
@@ -1565,9 +1631,9 @@ function renderGantt(proj) {
             ${task.assignee?`<div style="font-size:10px;color:#9CA3AF;">${esc(task.assignee)}</div>`:''}
           </div>
           <div style="display:flex;gap:2px;flex-shrink:0;">
-            ${depth===0?`<button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;" onclick="openTaskModal(null,'${task.id}')" title="子タスクを追加"><i class="bi bi-diagram-3"></i></button>`:''}
-            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openTaskModal('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="編集"><i class="bi bi-pencil-fill"></i></button>
-            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="deleteTask('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="削除"><i class="bi bi-trash-fill"></i></button>
+            ${depth===0?`<button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;" onclick="openTaskModal(null,'${task.id}')" title="Add subtask"><i class="bi bi-diagram-3"></i></button>`:''}
+            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openTaskModal('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="Edit"><i class="bi bi-pencil-fill"></i></button>
+            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="deleteTask('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="Delete"><i class="bi bi-trash-fill"></i></button>
           </div>
           <div style="font-size:11px;font-weight:700;color:${prog===100?'#059669':prog>0?task.color:'#9CA3AF'};min-width:30px;text-align:right;">${prog}%</div>
         </div>
@@ -1579,14 +1645,14 @@ function renderGantt(proj) {
                data-bar-id="${task.id}"
                style="left:${barLeft}px;top:50%;transform:translateY(-50%);width:${barW}px;height:${barH}px;"
                onmousedown="onBarMouseDown(event,'${task.id}','move')"
-               title="${esc(task.name)}\n担当: ${task.assignee||'未設定'}\n${fmtDate(task.startDate)}〜${fmtDate(task.endDate)}\n進捗: ${prog}%">
+               title="${esc(task.name)}\nAssignee: ${task.assignee||'Unassigned'}\n${fmtDate(task.startDate)}–${fmtDate(task.endDate)}\nProgress: ${prog}%">
             <div class="gantt-bar-inner" style="background:${task.color}${depth===0?'22':'18'};border:${depth===0?1.5:1}px solid ${task.color}${depth===0?'55':'44'};">
               <div style="width:${fillW}px;height:100%;background:${task.color};opacity:${depth===0?1:.85};border-radius:5px;"></div>
               <div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 8px 0 5px;font-size:9px;font-weight:700;color:${textColor};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;">${labelText}</div>
             </div>
             <div class="resize-handle" style="color:${task.color};"
                  onmousedown="event.stopPropagation();onBarMouseDown(event,'${task.id}','resize')"
-                 title="ドラッグで終了日を変更"></div>
+                 title="Drag to change end date"></div>
           </div>
         </div>
       </div>`;
@@ -1595,7 +1661,7 @@ function renderGantt(proj) {
   el.innerHTML = `
     <div class="gantt-wrapper">
       <div style="display:flex;border-bottom:1px solid #EFEFEF;background:#F9FAFB;">
-        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:7px 10px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:.04em;">タスク</div>
+        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:7px 10px;font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:.04em;">Tasks</div>
         <div style="overflow:hidden;flex:1;" id="month-scroll">
           <div style="width:${totalW}px;display:flex;">
             ${Object.values(monthMap).map(m=>`<div style="width:${m.count*COL_W}px;flex-shrink:0;padding:7px 10px;font-size:11px;font-weight:700;color:#374151;border-right:1px solid #EFEFEF;">${m.label}</div>`).join('')}
@@ -1604,8 +1670,8 @@ function renderGantt(proj) {
       </div>
       <div style="display:flex;border-bottom:2px solid #E5E7EB;background:#F9FAFB;">
         <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:5px 10px;display:flex;align-items:center;justify-content:space-between;">
-          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">担当者</span>
-          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">進捗</span>
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">Assignee</span>
+          <span style="font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;">Progress</span>
         </div>
         <div style="overflow-x:auto;flex:1;" id="day-scroll">
           <div style="width:${totalW}px;display:flex;">${dateHdr}</div>
@@ -1626,7 +1692,7 @@ function renderGantt(proj) {
 function renderList(proj) {
   const el = document.getElementById('content-area');
   if (!proj.tasks.length) {
-    el.innerHTML = `<div class="gantt-wrapper"><div class="empty-state"><div class="empty-icon"><i class="bi bi-file-text" style="font-size:48px;color:#CED0D4;"></i></div><h3>タスクがありません</h3><p>「＋ タスク追加」からタスクを追加してください</p></div></div>`;
+    el.innerHTML = `<div class="gantt-wrapper"><div class="empty-state"><div class="empty-icon"><i class="bi bi-file-text" style="font-size:48px;color:#CED0D4;"></i></div><h3>No tasks</h3><p>Click "+ Add Task" to add a task</p></div></div>`;
     return;
   }
 
@@ -1636,31 +1702,31 @@ function renderList(proj) {
     const ini  = task.assignee?task.assignee.charAt(0).toUpperCase():'';
     const bg   = avatarColor(task.assignee);
     const sc   = prog===100?'badge-done':prog>0?'badge-in-progress':'badge-not-started';
-    const sl   = prog===100?'<i class="bi bi-check-circle-fill"></i> 完了':prog>0?'<i class="bi bi-arrow-repeat"></i> 進行中':'<i class="bi bi-square"></i> 未着手';
+    const sl   = prog===100?'<i class="bi bi-check-circle-fill"></i> Done':prog>0?'<i class="bi bi-arrow-repeat"></i> In Progress':'<i class="bi bi-square"></i> Not Started';
     const hasChildren = task.children && task.children.length>0;
     const isCollapsed = collapsedTasks.has(task.id);
 
     let rows = `<tr class="${isChild?'child-row':''}" data-row-id="${task.id}" data-task-name="${esc(task.name)}">
       <td style="padding:8px 8px 8px ${isChild?'40px':'12px'};">
-        ${!isChild ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="並び替え">⠿</div>` : '<span style="color:#9CA3AF;font-size:12px;">└</span>'}
+        ${!isChild ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="Reorder">⠿</div>` : '<span style="color:#9CA3AF;font-size:12px;">└</span>'}
       </td>
       <td>
         <div style="display:flex;align-items:center;gap:8px;">
           ${hasChildren ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>` : '<div style="width:18px;"></div>'}
           <div style="width:4px;height:${isChild?26:32}px;border-radius:2px;background:${task.color};flex-shrink:0;"></div>
           <span style="font-weight:${isChild?500:600};font-size:${isChild?12:13}px;">${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</span>
-          ${hasChildren?`<span style="font-size:10px;color:#9CA3AF;background:#F3F4F6;padding:1px 6px;border-radius:10px;">${task.children.length}子</span>`:''}
+          ${hasChildren?`<span style="font-size:10px;color:#9CA3AF;background:#F3F4F6;padding:1px 6px;border-radius:10px;">${task.children.length} sub</span>`:''}
         </div>
       </td>
       <td>${task.assignee?`<div style="display:flex;align-items:center;gap:5px;"><div class="avatar" style="background:${bg};width:20px;height:20px;font-size:9px;">${ini}</div><span style="font-size:12px;">${esc(task.assignee)}</span></div>`:'<span style="color:#9CA3AF;font-size:12px;">—</span>'}</td>
       <td style="font-size:12px;">${fmtDate(task.startDate)}</td>
       <td style="font-size:12px;">${fmtDate(task.endDate)}</td>
-      <td style="font-size:12px;color:#6B7280;">${days}日</td>
+      <td style="font-size:12px;color:#6B7280;">${days}d</td>
       <td style="min-width:100px;"><div style="display:flex;align-items:center;gap:6px;"><div class="progress-outer" style="flex:1;height:6px;"><div class="progress-inner" style="width:${prog}%;background:${task.color};"></div></div><span style="font-size:10px;font-weight:700;color:${task.color};min-width:28px;">${prog}%</span></div></td>
       <td><span class="badge ${sc}">${sl}</span></td>
       <td>
         <div style="display:flex;gap:3px;">
-          ${!isChild?`<button class="btn btn-ghost btn-xs" onclick="openTaskModal(null,'${task.id}')" title="子タスクを追加"><i class="bi bi-diagram-3"></i></button>`:''}
+          ${!isChild?`<button class="btn btn-ghost btn-xs" onclick="openTaskModal(null,'${task.id}')" title="Add subtask"><i class="bi bi-diagram-3"></i></button>`:''}
           <button class="btn btn-ghost btn-xs" onclick="openTaskModal('${task.id}'${parentId?`,'${parentId}'`:',null'})"><i class="bi bi-pencil-fill"></i></button>
           <button class="btn btn-ghost btn-xs" style="color:#EF4444;" onclick="deleteTask('${task.id}'${parentId?`,'${parentId}'`:',null'})"><i class="bi bi-trash-fill"></i></button>
         </div>
@@ -1690,12 +1756,12 @@ function renderList(proj) {
   el.innerHTML = `
     <div class="gantt-wrapper">
       <div style="padding:9px 16px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-secondary);background:#FAFAFA;">
-        <i class="bi bi-lightbulb-fill"></i> ⠿ アイコンで並び替え・<i class="bi bi-chevron-down"></i><i class="bi bi-chevron-right"></i> で子タスクの展開・折りたたみ・<i class="bi bi-diagram-3"></i> ボタンで子タスク追加
+        <i class="bi bi-lightbulb-fill"></i> Drag ⠿ to reorder &nbsp;·&nbsp; <i class="bi bi-chevron-down"></i><i class="bi bi-chevron-right"></i> to expand/collapse subtasks &nbsp;·&nbsp; <i class="bi bi-diagram-3"></i> to add a subtask
       </div>
       <table class="task-table">
         <thead><tr>
           <th style="width:32px;"></th>
-          <th>タスク名</th><th>担当者</th><th>開始日</th><th>終了日</th><th>日数</th><th>進捗</th><th>ステータス</th><th></th>
+          <th>Task</th><th>Assignee</th><th>Start</th><th>End</th><th>Days</th><th>Progress</th><th>Status</th><th></th>
         </tr></thead>
         <tbody>${visibleTasks.map(t=>taskRow(t,null,false)).join('')}</tbody>
       </table>
@@ -1769,7 +1835,7 @@ document.addEventListener('mousemove', function(e) {
       const newW = Math.max(ganttMeta.COL_W, dragState.originalWidth+days*ganttMeta.COL_W);
       dragState.barEl.style.width = newW+'px';
       dragState.currentDeltaDays = Math.round((newW-dragState.originalWidth)/ganttMeta.COL_W);
-      showTooltip(e, `<i class="bi bi-arrow-right-short"></i> 終了: ${fmtDateFull(addDays(dragState.originalEndDate,dragState.currentDeltaDays))}`);
+      showTooltip(e, `<i class="bi bi-arrow-right-short"></i> End: ${fmtDateFull(addDays(dragState.originalEndDate,dragState.currentDeltaDays))}`);
     }
   } else if (type==='reorder') {
     const ghost=document.getElementById('drag-ghost');
@@ -1844,9 +1910,9 @@ function toDateStr(d){return d.toISOString().slice(0,10);}
 function addDays(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return toDateStr(d);}
 function diffDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);}
 function isWeekend(s){const d=new Date(s+'T00:00:00');return d.getDay()===0||d.getDay()===6;}
-function fmtMonth(s){const d=new Date(s+'T00:00:00');return `${d.getFullYear()}年${d.getMonth()+1}月`;}
+function fmtMonth(s){const d=new Date(s+'T00:00:00');const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return `${months[d.getMonth()]} ${d.getFullYear()}`;}
 function fmtDate(s){if(!s)return'';const d=new Date(s+'T00:00:00');return `${d.getMonth()+1}/${d.getDate()}`;}
-function fmtDateFull(s){if(!s)return'';const d=new Date(s+'T00:00:00');return `${d.getMonth()+1}月${d.getDate()}日`;}
+function fmtDateFull(s){if(!s)return'';const d=new Date(s+'T00:00:00');const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return `${months[d.getMonth()]} ${d.getDate()}`;}
 
 // ================================================================
 // Misc
@@ -1884,52 +1950,53 @@ function closeAdminPanel() {
 }
 async function loadAdminUsers() {
   const content = document.getElementById('admin-panel-content');
-  content.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-secondary);">読み込み中...</div>';
+  content.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-secondary);">Loading...</div>';
   document.getElementById('admin-pw-result').style.display = 'none';
   try {
     const res = await fetch('/api/admin/users', {
       headers: { 'Authorization': 'Bearer ' + authToken }
     });
-    if (!res.ok) { content.innerHTML = '<p style="color:#EF4444;padding:16px;">取得に失敗しました</p>'; return; }
+    if (!res.ok) { content.innerHTML = '<p style="color:#EF4444;padding:16px;">Failed to load users</p>'; return; }
     const users = await res.json();
     renderAdminUserTable(users);
   } catch (e) {
-    content.innerHTML = '<p style="color:#EF4444;padding:16px;">サーバーに接続できません</p>';
+    content.innerHTML = '<p style="color:#EF4444;padding:16px;">Cannot connect to server</p>';
   }
 }
 function renderAdminUserTable(users) {
   const content = document.getElementById('admin-panel-content');
-  if (!users.length) { content.innerHTML = '<p style="padding:16px;color:var(--text-secondary);">ユーザーがいません</p>'; return; }
+  if (!users.length) { content.innerHTML = '<p style="padding:16px;color:var(--text-secondary);">No users found</p>'; return; }
   const rows = users.map(u => {
     const isSelf    = u.username === currentUser;
     const isAdminU  = u.is_admin;
     const isPartner = (u.user_type || 'employee') === 'partner';
-    const joined    = new Date(u.created_at).toLocaleDateString('ja-JP');
+    const joined    = new Date(u.created_at).toLocaleDateString('en-US');
     const badge     = isAdminU ? `<span class="admin-badge">ADMIN</span>` : '';
-    const selfNote  = isSelf ? `<span style="font-size:10px;color:var(--text-secondary);margin-left:4px;">(自分)</span>` : '';
+    const selfNote  = isSelf ? `<span style="font-size:10px;color:var(--text-secondary);margin-left:4px;">(you)</span>` : '';
     const typeBadge = isPartner
-      ? `<span class="type-badge-partner"><i class="bi bi-briefcase"></i> パートナー</span>`
-      : `<span class="type-badge-employee"><i class="bi bi-building"></i> 社員</span>`;
+      ? `<span class="type-badge-partner"><i class="bi bi-briefcase"></i> Partner</span>`
+      : `<span class="type-badge-employee"><i class="bi bi-building"></i> Employee</span>`;
     const typeBtn   = !isSelf
-      ? `<button class="btn btn-ghost btn-xs" onclick="adminSetUserType(${u.id},'${esc(u.username)}','${isPartner?'employee':'partner'}')" title="${isPartner?'社員に変更':'パートナーに変更'}"><i class="bi bi-arrow-left-right"></i> ${isPartner?'社員へ':'パートナーへ'}</button>`
+      ? `<button class="btn btn-ghost btn-xs" onclick="adminSetUserType(${u.id},'${esc(u.username)}','${isPartner?'employee':'partner'}')" title="${isPartner?'Change to Employee':'Change to Partner'}"><i class="bi bi-arrow-left-right"></i> ${isPartner?'To Employee':'To Partner'}</button>`
       : '';
-    const adminBtn  = !isSelf ? `<button class="btn btn-ghost btn-xs" onclick="adminToggleAdmin(${u.id},'${esc(u.username)}')" title="${isAdminU?'管理者を解除':'管理者に昇格'}"><i class="bi ${isAdminU?'bi-shield-minus':'bi-shield-plus'}"></i></button>` : '';
-    const resetBtn  = `<button class="btn btn-ghost btn-xs" onclick="adminResetPassword(${u.id},'${esc(u.username)}')" title="パスワードリセット"><i class="bi bi-key-fill"></i></button>`;
-    const delBtn    = !isSelf && !isAdminU ? `<button class="btn btn-ghost btn-xs" style="color:#EF4444;" onclick="adminDeleteUser(${u.id},'${esc(u.username)}')" title="削除"><i class="bi bi-trash-fill"></i></button>` : '';
-    return `<tr>
-      <td><div style="display:flex;align-items:center;gap:6px;">${avatarHtml(u.username)}${esc(u.username)}${badge}${selfNote}</div></td>
+    const adminBtn  = !isSelf ? `<button class="btn btn-ghost btn-xs" onclick="adminToggleAdmin(${u.id},'${esc(u.username)}')" title="${isAdminU?'Revoke Admin':'Grant Admin'}"><i class="bi ${isAdminU?'bi-shield-minus':'bi-shield-plus'}"></i></button>` : '';
+    const resetBtn  = `<button class="btn btn-ghost btn-xs" onclick="adminResetPassword(${u.id},'${esc(u.username)}')" title="Reset Password"><i class="bi bi-key-fill"></i></button>`;
+    const renameBtn = `<button class="btn btn-ghost btn-xs" onclick="adminShowRename(${u.id},'${esc(u.username)}')" title="Rename"><i class="bi bi-pencil-square"></i></button>`;
+    const delBtn    = !isSelf && !isAdminU ? `<button class="btn btn-ghost btn-xs" style="color:#EF4444;" onclick="adminDeleteUser(${u.id},'${esc(u.username)}')" title="Delete"><i class="bi bi-trash-fill"></i></button>` : '';
+    return `<tr id="admin-row-${u.id}">
+      <td><div style="display:flex;align-items:center;gap:6px;">${avatarHtml(u.username)}<span id="admin-name-${u.id}">${esc(u.username)}</span>${badge}${selfNote}</div></td>
       <td>${typeBadge}</td>
       <td style="color:var(--text-secondary);">${joined}</td>
-      <td><div style="display:flex;gap:4px;flex-wrap:wrap;">${typeBtn}${adminBtn}${resetBtn}${delBtn}</div></td>
+      <td><div style="display:flex;gap:4px;flex-wrap:wrap;">${typeBtn}${adminBtn}${resetBtn}${renameBtn}${delBtn}</div></td>
     </tr>`;
   }).join('');
   content.innerHTML = `
     <table class="user-table">
       <thead><tr>
-        <th>ユーザー名</th>
-        <th>種別</th>
-        <th>登録日</th>
-        <th>操作</th>
+        <th>Username</th>
+        <th>Type</th>
+        <th>Joined</th>
+        <th>Actions</th>
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
@@ -1940,43 +2007,42 @@ function avatarHtml(name) {
   return `<span style="width:24px;height:24px;border-radius:50%;background:${c};display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:white;flex-shrink:0;">${ch}</span>`;
 }
 async function adminDeleteUser(id, username) {
-  if (!confirm(`「${username}」を削除しますか？\nこのユーザーのプロジェクトデータもすべて失われます。`)) return;
+  if (!confirm(`Delete "${username}"?\nAll of this user's project data will be lost.`)) return;
   try {
     const res = await fetch(`/api/admin/users/${id}`, {
       method: 'DELETE',
       headers: { 'Authorization': 'Bearer ' + authToken }
     });
     const json = await res.json();
-    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    if (!res.ok) { alert('Error: ' + json.error); return; }
     await loadAdminUsers();
-  } catch (e) { alert('サーバーエラー'); }
+  } catch (e) { alert('Server error'); }
 }
 async function adminResetPassword(id, username) {
-  if (!confirm(`「${username}」のパスワードをリセットしますか？\n仮パスワードが生成されます。`)) return;
+  if (!confirm(`Reset password for "${username}"?\nA temporary password will be generated.`)) return;
   try {
     const res = await fetch(`/api/admin/users/${id}/reset-password`, {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + authToken }
     });
     const json = await res.json();
-    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    if (!res.ok) { alert('Error: ' + json.error); return; }
     document.getElementById('admin-pw-value').textContent = json.tempPassword;
     document.getElementById('admin-pw-result').style.display = 'block';
     document.getElementById('admin-pw-result').scrollIntoView({ behavior: 'smooth' });
-  } catch (e) { alert('サーバーエラー'); }
+  } catch (e) { alert('Server error'); }
 }
 async function adminToggleAdmin(id, username) {
-  const target = username;
-  if (!confirm(`「${target}」の管理者権限を変更しますか？`)) return;
+  if (!confirm(`Change admin privileges for "${username}"?`)) return;
   try {
     const res = await fetch(`/api/admin/users/${id}/toggle-admin`, {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + authToken }
     });
     const json = await res.json();
-    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    if (!res.ok) { alert('Error: ' + json.error); return; }
     await loadAdminUsers();
-  } catch (e) { alert('サーバーエラー'); }
+  } catch (e) { alert('Server error'); }
 }
 // ================================================================
 // 自動ログイン（リロード・戻るボタン対応）
@@ -1984,16 +2050,16 @@ async function adminToggleAdmin(id, username) {
 async function tryAutoLogin() {
   const savedToken = localStorage.getItem('gantt_token');
   const savedUser  = localStorage.getItem('gantt_user');
-  if (!savedToken || !savedUser) return; // 保存済みセッションなし → ログイン画面のまま
+  if (!savedToken || !savedUser) return; // No saved session → stay on login screen
 
   try {
-    // トークンの有効性をサーバーで検証しつつデータ取得
+    // Validate token and fetch data from server
     const [dataRes, usersRes] = await Promise.all([
       fetch('/api/data',  { headers: { Authorization: `Bearer ${savedToken}` } }),
       fetch('/api/users', { headers: { Authorization: `Bearer ${savedToken}` } })
     ]);
     if (!dataRes.ok) {
-      // トークン期限切れ・無効 → localStorage を削除してログイン画面を表示
+      // Token expired or invalid → clear localStorage and show login screen
       localStorage.removeItem('gantt_token');
       localStorage.removeItem('gantt_user');
       return;
@@ -2005,7 +2071,7 @@ async function tryAutoLogin() {
     isAdmin     = user.isAdmin  || false;
     userType    = user.userType || 'employee';
     if (usersRes.ok) userList = await usersRes.json();
-    // ログイン画面を隠してアプリを表示（startApp の fetch は不要なのでUI部分だけ実行）
+    // Hide login screen and show app (skip startApp fetch, just update UI)
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').style.display = 'flex';
     document.getElementById('header-username').textContent = currentUser;
@@ -2015,14 +2081,14 @@ async function tryAutoLogin() {
     if (partnerChip) partnerChip.style.display = userType === 'partner' ? '' : 'none';
     renderAll();
   } catch (e) {
-    // ネットワークエラー等 → ログイン画面のまま
-    console.warn('[auto-login] 復元に失敗:', e);
+    // Network error etc. → stay on login screen
+    console.warn('[auto-login] Failed to restore session:', e);
   }
 }
 
 async function adminSetUserType(id, username, newType) {
-  const label = newType === 'partner' ? 'パートナー' : '社員';
-  if (!confirm(`「${username}」の種別を「${label}」に変更しますか？`)) return;
+  const label = newType === 'partner' ? 'Partner' : 'Employee';
+  if (!confirm(`Change "${username}" to "${label}"?`)) return;
   try {
     const res = await fetch(`/api/admin/users/${id}/set-type`, {
       method: 'POST',
@@ -2030,9 +2096,185 @@ async function adminSetUserType(id, username, newType) {
       body: JSON.stringify({ userType: newType })
     });
     const json = await res.json();
-    if (!res.ok) { alert('エラー: ' + json.error); return; }
+    if (!res.ok) { alert('Error: ' + json.error); return; }
     await loadAdminUsers();
-  } catch (e) { alert('サーバーエラー'); }
+  } catch (e) { alert('Server error'); }
+}
+
+// ----------------------------------------------------------------
+// Username rename (inline editing)
+// ----------------------------------------------------------------
+function adminShowRename(id, currentUsername) {
+  const nameEl = document.getElementById(`admin-name-${id}`);
+  if (!nameEl) return;
+  // Already in edit mode
+  if (nameEl.querySelector('input')) return;
+
+  const origText = currentUsername;
+  nameEl.innerHTML = `
+    <span style="display:inline-flex;align-items:center;gap:4px;">
+      <input id="rename-input-${id}" type="text" value="${esc(origText)}"
+        style="font-size:12px;padding:2px 6px;border:1px solid var(--primary);border-radius:4px;width:110px;outline:none;"
+        onkeydown="if(event.key==='Enter')adminCommitRename(${id},'${esc(origText)}');if(event.key==='Escape')adminCancelRename(${id},'${esc(origText)}');">
+      <button class="btn btn-xs" style="background:var(--primary);color:#fff;padding:2px 8px;" onclick="adminCommitRename(${id},'${esc(origText)}')">OK</button>
+      <button class="btn btn-ghost btn-xs" onclick="adminCancelRename(${id},'${esc(origText)}')"><i class="bi bi-x"></i></button>
+    </span>`;
+  const inp = document.getElementById(`rename-input-${id}`);
+  if (inp) { inp.focus(); inp.select(); }
+}
+
+function adminCancelRename(id, originalUsername) {
+  const nameEl = document.getElementById(`admin-name-${id}`);
+  if (nameEl) nameEl.textContent = originalUsername;
+}
+
+async function adminCommitRename(id, originalUsername) {
+  const inp = document.getElementById(`rename-input-${id}`);
+  if (!inp) return;
+  const newUsername = inp.value.trim();
+  if (!newUsername || newUsername === originalUsername) {
+    adminCancelRename(id, originalUsername);
+    return;
+  }
+  try {
+    const res = await fetch(`/api/admin/users/${id}/rename`, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newUsername })
+    });
+    const json = await res.json();
+    if (!res.ok) { alert('Error: ' + json.error); adminCancelRename(id, originalUsername); return; }
+    // If the renamed user is the currently logged-in user, update local state
+    if (originalUsername === currentUser) {
+      currentUser = newUsername;
+      document.getElementById('header-username').textContent = newUsername;
+      const savedUser = JSON.parse(localStorage.getItem('gantt_user') || '{}');
+      savedUser.username = newUsername;
+      localStorage.setItem('gantt_user', JSON.stringify(savedUser));
+    }
+    // Reload user list for dropdown and admin table
+    const usersRes = await fetch('/api/users', { headers: { Authorization: `Bearer ${authToken}` } });
+    if (usersRes.ok) userList = await usersRes.json();
+    await loadAdminUsers();
+  } catch (e) { alert('Server error'); adminCancelRename(id, originalUsername); }
+}
+
+// ================================================================
+// Self: Change Username
+// ================================================================
+function openSelfRenameModal() {
+  const inp = document.getElementById('self-rename-input');
+  const err = document.getElementById('self-rename-error');
+  inp.value = currentUser;
+  err.style.display = 'none';
+  document.getElementById('self-rename-modal').style.display = 'flex';
+  setTimeout(() => { inp.focus(); inp.select(); }, 80);
+}
+function closeSelfRenameModal() {
+  document.getElementById('self-rename-modal').style.display = 'none';
+}
+async function submitSelfRename() {
+  const inp     = document.getElementById('self-rename-input');
+  const errEl   = document.getElementById('self-rename-error');
+  const newName = inp.value.trim();
+  errEl.style.display = 'none';
+
+  if (!newName || newName.length < 2) {
+    errEl.textContent = 'Username must be at least 2 characters.';
+    errEl.style.display = 'block';
+    shake(inp); return;
+  }
+  if (newName === currentUser) { closeSelfRenameModal(); return; }
+
+  try {
+    const res  = await fetch('/api/auth/change-username', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newUsername: newName })
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      errEl.textContent = json.error || 'Failed to update username.';
+      errEl.style.display = 'block';
+      shake(inp); return;
+    }
+    // ローカル状態を更新
+    currentUser = newName;
+    document.getElementById('header-username').textContent = newName;
+    const savedUser = JSON.parse(localStorage.getItem('gantt_user') || '{}');
+    savedUser.username = newName;
+    localStorage.setItem('gantt_user', JSON.stringify(savedUser));
+    // userList を再取得
+    const usersRes = await fetch('/api/users', { headers: { Authorization: `Bearer ${authToken}` } });
+    if (usersRes.ok) userList = await usersRes.json();
+    closeSelfRenameModal();
+  } catch (e) {
+    errEl.textContent = 'Server error. Please try again.';
+    errEl.style.display = 'block';
+  }
+}
+
+// ================================================================
+// Self: Change Password
+// ================================================================
+function openSelfPasswordModal() {
+  document.getElementById('self-pw-current').value  = '';
+  document.getElementById('self-pw-new').value      = '';
+  document.getElementById('self-pw-confirm').value  = '';
+  document.getElementById('self-pw-error').style.display   = 'none';
+  document.getElementById('self-pw-success').style.display = 'none';
+  document.getElementById('self-password-modal').style.display = 'flex';
+  setTimeout(() => document.getElementById('self-pw-current').focus(), 80);
+}
+function closeSelfPasswordModal() {
+  document.getElementById('self-password-modal').style.display = 'none';
+}
+async function submitSelfPassword() {
+  const current  = document.getElementById('self-pw-current').value;
+  const newPw    = document.getElementById('self-pw-new').value;
+  const confirm  = document.getElementById('self-pw-confirm').value;
+  const errEl    = document.getElementById('self-pw-error');
+  const succEl   = document.getElementById('self-pw-success');
+  errEl.style.display = 'none';
+  succEl.style.display = 'none';
+
+  if (!current) {
+    errEl.textContent = 'Please enter your current password.';
+    errEl.style.display = 'block';
+    shake(document.getElementById('self-pw-current')); return;
+  }
+  if (newPw.length < 6) {
+    errEl.textContent = 'New password must be at least 6 characters.';
+    errEl.style.display = 'block';
+    shake(document.getElementById('self-pw-new')); return;
+  }
+  if (newPw !== confirm) {
+    errEl.textContent = 'Passwords do not match.';
+    errEl.style.display = 'block';
+    shake(document.getElementById('self-pw-confirm')); return;
+  }
+
+  try {
+    const res  = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: current, newPassword: newPw })
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      errEl.textContent = json.error || 'Failed to change password.';
+      errEl.style.display = 'block';
+      shake(document.getElementById('self-pw-current')); return;
+    }
+    succEl.style.display = 'block';
+    document.getElementById('self-pw-current').value = '';
+    document.getElementById('self-pw-new').value     = '';
+    document.getElementById('self-pw-confirm').value = '';
+    setTimeout(closeSelfPasswordModal, 1500);
+  } catch (e) {
+    errEl.textContent = 'Server error. Please try again.';
+    errEl.style.display = 'block';
+  }
 }
 </script>
 </body>
