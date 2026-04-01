@@ -1322,7 +1322,7 @@ function renderOverviewPage() {
     if (!startDate) {
       return `
         <div class="overview-row" onclick="selectProject('${proj.id}')" title="Click to open project">
-          <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
+          <div style="position:sticky;left:0;z-index:3;background:white;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:10px 14px;display:flex;align-items:center;gap:10px;">
             <div style="width:10px;height:10px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
             <div style="flex:1;min-width:0;">
               <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(proj.name)}</div>
@@ -1356,7 +1356,7 @@ function renderOverviewPage() {
 
     return `
       <div class="overview-row" onclick="selectProject('${proj.id}')" title="Click to open project">
-        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
+        <div style="position:sticky;left:0;z-index:3;background:white;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:10px 14px;display:flex;align-items:center;gap:10px;">
           <div style="width:10px;height:10px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
           <div style="flex:1;min-width:0;">
             <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(proj.name)}</div>
@@ -1428,6 +1428,7 @@ function renderOverviewPage() {
   const monS=document.getElementById('ov-month-scroll');
   if (rowS && dayS && monS) {
     rowS.addEventListener('scroll',()=>{ dayS.scrollLeft=rowS.scrollLeft; monS.scrollLeft=rowS.scrollLeft; });
+    dayS.addEventListener('scroll',()=>{ rowS.scrollLeft=dayS.scrollLeft; monS.scrollLeft=dayS.scrollLeft; });
   }
 }
 
@@ -1507,7 +1508,7 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
     // ---- Member header row ----
     rowsHTML += `
       <div style="display:flex;border-bottom:2px solid ${mColor}30;background:${mColor}0D;min-height:46px;align-items:center;">
-        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
+        <div style="position:sticky;left:0;z-index:3;background:${mColor}0D;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:10px 14px;display:flex;align-items:center;gap:10px;">
           <div style="width:32px;height:32px;border-radius:50%;background:${mColor};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:white;flex-shrink:0;">${name==='Unassigned'?'?':name.charAt(0)}</div>
           <div style="flex:1;min-width:0;">
             <div style="font-size:14px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</div>
@@ -1542,7 +1543,7 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
              onclick="selectProject('${proj.id}')"
              onmouseover="this.style.background='#F0F4FF'" onmouseout="this.style.background=''"
              title="Open project gantt">
-          <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:6px 12px 6px 54px;display:flex;align-items:center;gap:8px;">
+          <div style="position:sticky;left:0;z-index:3;background:white;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:6px 12px 6px 54px;display:flex;align-items:center;gap:8px;">
             <div style="width:8px;height:8px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
             <div style="flex:1;min-width:0;">
               <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(task.name)}</div>
@@ -1614,7 +1615,10 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
   const dayS=document.getElementById('mv-day-scroll');
   const rowS=document.getElementById('mv-row-scroll');
   const monS=document.getElementById('mv-month-scroll');
-  if(rowS&&dayS&&monS) rowS.addEventListener('scroll',()=>{ dayS.scrollLeft=rowS.scrollLeft; monS.scrollLeft=rowS.scrollLeft; });
+  if(rowS&&dayS&&monS) {
+    rowS.addEventListener('scroll',()=>{ dayS.scrollLeft=rowS.scrollLeft; monS.scrollLeft=rowS.scrollLeft; });
+    dayS.addEventListener('scroll',()=>{ rowS.scrollLeft=dayS.scrollLeft; monS.scrollLeft=dayS.scrollLeft; });
+  }
 }
 
 // Flatten all tasks for stats
@@ -1713,7 +1717,7 @@ function renderGantt(proj) {
 
     return `
       <div class="gantt-row depth-${depth}" data-row-id="${task.id}" data-task-name="${esc(task.name)}" style="min-height:${depth===0?50:40}px;">
-        <div style="width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:${depth===0?'8px':'6px'} 8px;display:flex;align-items:center;gap:6px;padding-left:${8+indentPx}px;">
+        <div style="position:sticky;left:0;z-index:3;background:${depth===0?'white':'#FAFBFD'};width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:${depth===0?'8px':'6px'} 8px;display:flex;align-items:center;gap:6px;padding-left:${8+indentPx}px;">
           ${depth===0
             ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="Drag to reorder">⠿</div>`
             : `<div style="width:18px;flex-shrink:0;"></div>`
@@ -1784,6 +1788,7 @@ function renderGantt(proj) {
 
   const dayS=document.getElementById('day-scroll'), rowS=document.getElementById('row-scroll'), monS=document.getElementById('month-scroll');
   rowS.addEventListener('scroll',()=>{ dayS.scrollLeft=rowS.scrollLeft; monS.scrollLeft=rowS.scrollLeft; });
+  dayS.addEventListener('scroll',()=>{ rowS.scrollLeft=dayS.scrollLeft; monS.scrollLeft=dayS.scrollLeft; });
 }
 
 // ================================================================
