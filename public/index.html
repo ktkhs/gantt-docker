@@ -1103,6 +1103,7 @@ function renderMain() {
           <button class="view-btn ${currentView==='gantt'?'active':''}" onclick="switchView('gantt')"><i class="bi bi-bar-chart-line-fill"></i> Gantt</button>
           <button class="view-btn ${currentView==='list'?'active':''}" onclick="switchView('list')"><i class="bi bi-clipboard-check"></i> List</button>
         </div>
+        ${currentView==='gantt'?`<button class="btn btn-secondary" onclick="copyGanttToClipboard()" title="Copy visible tasks to clipboard"><i class="bi bi-clipboard"></i> Copy</button>`:''}
         <button class="btn btn-secondary" onclick="exportCsvTasks()" title="Export tasks to CSV"><i class="bi bi-download"></i> Export CSV</button>
         <button class="btn btn-secondary" onclick="openCsvImportModal()" title="Import tasks from CSV"><i class="bi bi-upload"></i> Import CSV</button>
         <button class="btn btn-primary" onclick="openTaskModal()"><i class="bi bi-plus-lg"></i> Add Task</button>
@@ -1311,71 +1312,93 @@ function renderOverviewPage() {
     return `<div style="width:${COL_W}px;flex-shrink:0;text-align:center;padding:5px 0;font-size:10px;font-weight:${isToday?800:400};color:${isToday?'#EF4444':wknd?'#9CA3AF':'#9CA3AF'};border-right:1px solid #F0F0F0;background:${isToday?'rgba(239,68,68,.06)':wknd?'#FCFCFC':''};">${parseInt(d.slice(8))}</div>`;
   }).join('');
 
-  // ---- Project rows ----
-  const rowsHTML = projMetas.map(({ proj, startDate, endDate, progress, taskCount, filteredTasks })=>{
-    const bgCols = dates.map(d=>{
-      const wknd=isWeekend(d), isToday=d===todayStr;
-      return `<div style="width:${COL_W}px;flex-shrink:0;height:100%;background:${isToday?'rgba(239,68,68,.04)':wknd?'rgba(0,0,0,.015)':''};border-right:1px solid ${isToday?'rgba(239,68,68,.2)':'#F5F5F5'};"></div>`;
-    }).join('');
+  // ---- Project rows (header + individual task rows) ----
+  const todayLine = todayX>=0 ? `<div style="position:absolute;left:${todayX}px;top:0;bottom:0;width:1.5px;background:rgba(239,68,68,.3);z-index:5;pointer-events:none;"></div>` : '';
 
-    // No tasks
-    if (!startDate) {
-      return `
-        <div class="overview-row" onclick="selectProject('${proj.id}')" title="Click to open project">
-          <div style="position:sticky;left:0;z-index:3;background:white;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:10px 14px;display:flex;align-items:center;gap:10px;">
-            <div style="width:10px;height:10px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
-            <div style="flex:1;min-width:0;">
-              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(proj.name)}</div>
-              <div style="font-size:11px;color:#9CA3AF;margin-top:1px;">No tasks</div>
-            </div>
-            <div style="font-size:11px;font-weight:700;color:#9CA3AF;">—</div>
-          </div>
-          <div style="flex:1;position:relative;overflow:hidden;display:flex;align-items:center;">
-            <div style="width:${totalW}px;height:100%;display:flex;align-items:stretch;position:absolute;top:0;left:0;">${bgCols}</div>
-          </div>
+  const rowsHTML = projMetas.map(({ proj, startDate, endDate, progress, taskCount, filteredTasks })=>{
+    const statusColor = progress===100?'#059669':progress>0?proj.color:'#9CA3AF';
+
+    // ---- Project header row ----
+    let projBarHTML = '';
+    if (startDate) {
+      const sOff = diffDays(globalMin, startDate);
+      const eOff = diffDays(globalMin, endDate);
+      const bL   = Math.max(0, sOff)*COL_W;
+      const bW   = Math.max(COL_W*2, (eOff-sOff+1)*COL_W-2);
+      const fW   = Math.round(bW*progress/100);
+      const span = diffDays(startDate, endDate)+1;
+      const lbl  = span>=4 ? `${esc(proj.name)} ${progress}%` : '';
+      const tc   = progress>55?'rgba(255,255,255,.95)':proj.color;
+      projBarHTML = `
+        <div style="position:absolute;left:${bL}px;top:50%;transform:translateY(-50%);width:${bW}px;height:22px;border-radius:6px;background:${proj.color}20;border:2px solid ${proj.color}50;overflow:hidden;z-index:6;">
+          <div style="width:${fW}px;height:100%;background:${proj.color};border-radius:4px;"></div>
+          <div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 8px;font-size:10px;font-weight:700;color:${tc};white-space:nowrap;overflow:hidden;pointer-events:none;">${lbl}</div>
         </div>`;
     }
 
-    const startOff = diffDays(globalMin, startDate);
-    const endOff   = diffDays(globalMin, endDate);
-    const barLeft  = Math.max(0, startOff)*COL_W;
-    const barW     = Math.max(COL_W*2, (endOff-startOff+1)*COL_W-2);
-    const fillW    = Math.round(barW*progress/100);
-    const spanDays = diffDays(startDate, endDate)+1;
-    const statusColor = progress===100?'#059669':progress>0?proj.color:'#9CA3AF';
-    const labelText = spanDays>=4 ? `${esc(proj.name)} ${progress}%` : '';
-    const textColor = progress>55?'rgba(255,255,255,.95)':proj.color;
-
-    // Milestone diamonds (when filtered, only that member's tasks)
-    const milestoneSrc = filteredTasks ? filteredTasks : proj.tasks;
-    const milestones = milestoneSrc.map(t=>{
-      const off = diffDays(globalMin, t.endDate);
-      const x   = off*COL_W + COL_W/2;
-      return `<div style="position:absolute;left:${x}px;top:50%;transform:translate(-50%,-50%) rotate(45deg);width:8px;height:8px;background:${t.color};border:1.5px solid white;border-radius:1px;z-index:8;pointer-events:none;" title="${esc(t.name)} End: ${fmtDate(t.endDate)}"></div>`;
-    }).join('');
-
-    return `
-      <div class="overview-row" onclick="selectProject('${proj.id}')" title="Click to open project">
-        <div style="position:sticky;left:0;z-index:3;background:white;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:10px 14px;display:flex;align-items:center;gap:10px;">
+    const projHeader = `
+      <div style="display:flex;border-bottom:2px solid ${proj.color}30;background:${proj.color}0D;min-height:46px;align-items:center;cursor:pointer;" onclick="selectProject('${proj.id}')" title="Click to open project">
+        <div style="position:sticky;left:0;z-index:3;background:${proj.color}0D;box-shadow:2px 0 4px rgba(0,0,0,.04);width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
           <div style="width:10px;height:10px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
           <div style="flex:1;min-width:0;">
-            <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(proj.name)}</div>
-            <div style="font-size:11px;color:#9CA3AF;margin-top:1px;">${taskCount} tasks · ${fmtDate(startDate)}–${fmtDate(endDate)} (${spanDays} days)</div>
+            <div style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);">${esc(proj.name)}</div>
+            <div style="font-size:11px;color:#6B7280;">${taskCount} tasks${startDate?' · '+fmtDate(startDate)+'–'+fmtDate(endDate):''}</div>
           </div>
-          <div style="font-size:12px;font-weight:800;color:${statusColor};min-width:34px;text-align:right;">${progress}%</div>
+          <div style="font-size:13px;font-weight:800;color:${statusColor};min-width:36px;text-align:right;">${progress}%</div>
         </div>
-        <div style="flex:1;position:relative;overflow:hidden;display:flex;align-items:center;">
-          <div style="width:${totalW}px;height:100%;display:flex;align-items:stretch;position:absolute;top:0;left:0;">${bgCols}</div>
-          ${todayX>=0?`<div style="position:absolute;left:${todayX}px;top:0;bottom:0;width:1.5px;background:rgba(239,68,68,.3);z-index:5;pointer-events:none;"></div>`:''}
-          <!-- Aggregated bar (single line) -->
-          <div style="position:absolute;left:${barLeft}px;top:50%;transform:translateY(-50%);width:${barW}px;height:30px;border-radius:8px;background:${proj.color}20;border:2px solid ${proj.color}50;overflow:hidden;z-index:6;">
-            <div style="width:${fillW}px;height:100%;background:${proj.color};border-radius:6px;transition:width .3s;"></div>
-            <div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 10px;font-size:11px;font-weight:700;color:${textColor};white-space:nowrap;overflow:hidden;pointer-events:none;">${labelText}</div>
-          </div>
-          <!-- Task milestone markers -->
-          ${milestones}
+        <div style="flex:1;position:relative;min-height:46px;background:${proj.color}08;">
+          <div style="width:${totalW}px;height:46px;position:relative;">${todayLine}${projBarHTML}</div>
         </div>
       </div>`;
+
+    // ---- Individual task rows ----
+    const allProjTasks = filteredTasks ? filteredTasks : flattenAll(proj.tasks);
+    const tasks = overviewTodayFilter
+      ? allProjTasks.filter(task => task.startDate <= todayStr && task.endDate >= todayStr)
+      : allProjTasks;
+    if (!tasks.length) return '';
+    const taskRowsHTML = tasks.map(task => {
+      const startOff = diffDays(globalMin, task.startDate);
+      const endOff   = diffDays(globalMin, task.endDate);
+      const barLeft  = Math.max(0, startOff)*COL_W;
+      const barW     = Math.max(COL_W, (endOff-startOff+1)*COL_W-2);
+      const fillW    = Math.round(barW*task.progress/100);
+      const prog     = task.progress;
+      const textColor= prog>60?'rgba(255,255,255,.95)':task.color;
+      const spanDays = diffDays(task.startDate, task.endDate)+1;
+      const labelText= spanDays>=4&&barW>60 ? esc(task.name) : '';
+      const taskStatusColor = prog===100?'#059669':prog>0?task.color:'#9CA3AF';
+
+      const taskBgCols = dates.map(d=>{
+        const wknd=isWeekend(d), isToday=d===todayStr;
+        return `<div style="width:${COL_W}px;flex-shrink:0;height:100%;background:${isToday?'rgba(239,68,68,.04)':wknd?'rgba(0,0,0,.012)':''};border-right:1px solid ${isToday?'rgba(239,68,68,.15)':'#F5F5F5'};"></div>`;
+      }).join('');
+
+      return `
+        <div style="display:flex;border-bottom:1px solid #F0F2F8;min-height:40px;align-items:stretch;cursor:pointer;"
+             onclick="selectProject('${proj.id}')"
+             onmouseover="this.style.background='#F0F4FF'" onmouseout="this.style.background=''"
+             title="Open project">
+          <div style="position:sticky;left:0;z-index:3;background:white;box-shadow:2px 0 4px rgba(0,0,0,.04);width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:6px 12px 6px 34px;display:flex;align-items:center;gap:8px;">
+            <div style="width:7px;height:7px;border-radius:50%;background:${task.color};flex-shrink:0;"></div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(task.name)}</div>
+              <div style="font-size:10px;color:#9CA3AF;margin-top:1px;">${task.assignee?esc(task.assignee)+' · ':''}${fmtDate(task.startDate)}–${fmtDate(task.endDate)} (${spanDays} days)</div>
+            </div>
+            <div style="font-size:11px;font-weight:700;color:${taskStatusColor};min-width:30px;text-align:right;">${prog}%</div>
+          </div>
+          <div style="flex:1;position:relative;overflow:hidden;display:flex;align-items:center;">
+            <div style="width:${totalW}px;height:100%;display:flex;align-items:stretch;position:absolute;top:0;left:0;">${taskBgCols}</div>
+            ${todayLine}
+            <div style="position:absolute;left:${barLeft}px;top:50%;transform:translateY(-50%);width:${barW}px;height:20px;border-radius:5px;background:${task.color}20;border:1.5px solid ${task.color}55;overflow:hidden;z-index:6;">
+              <div style="width:${fillW}px;height:100%;background:${task.color};border-radius:4px;"></div>
+              <div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 6px;font-size:9px;font-weight:700;color:${textColor};white-space:nowrap;overflow:hidden;pointer-events:none;">${labelText}</div>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    return projHeader + taskRowsHTML;
   }).join('');
 
   const filterLabel = overviewMemberFilter ? `${overviewMemberFilter}'s tasks (${projMetas.length} projects)` : `All ${totalProjects} projects · ${totalTasks} tasks`;
@@ -1393,9 +1416,15 @@ function renderOverviewPage() {
     <div class="gantt-wrapper">
       <!-- Legend -->
       <div style="padding:8px 14px;border-bottom:1px solid #EFEFEF;background:#FAFAFA;display:flex;align-items:center;gap:16px;font-size:11px;color:var(--text-secondary);">
-        <span>■ Bar = project overall span (start–end)</span>
-        <span>◆ Mark = each task's end date</span>
+        <span>■ Header row = project summary</span>
+        <span>● Task rows = individual tasks</span>
         <span style="color:#EF4444;">│ Red line = today</span>
+        <span>Click any row to open project</span>
+        <span style="margin-left:auto;">
+          <button onclick="toggleTodayFilter()" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1.5px solid ${overviewTodayFilter?'var(--primary)':'var(--border)'};background:${overviewTodayFilter?'var(--primary-light)':'white'};color:${overviewTodayFilter?'var(--primary)':'var(--text-secondary)'};cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+            <i class="bi bi-calendar-check"></i> Today Only: ${overviewTodayFilter?'ON':'OFF'}
+          </button>
+        </span>
       </div>
       <!-- Month header -->
       <div style="display:flex;border-bottom:1px solid #EFEFEF;background:#F9FAFB;">
@@ -1580,7 +1609,10 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
         <span><i class="bi bi-person-fill"></i> Header row = aggregated per member</span>
         <span>Click any task row to navigate to the project</span>
         <span style="color:#EF4444;">│ Red line = today</span>
-        <span style="margin-left:auto;">
+        <span style="margin-left:auto;display:flex;gap:6px;align-items:center;">
+          <button onclick="copyMemberViewToClipboard()" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1.5px solid var(--border);background:white;color:var(--text-secondary);cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+            <i class="bi bi-clipboard"></i> Copy
+          </button>
           <button onclick="toggleTodayFilter()" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1.5px solid ${overviewTodayFilter?'var(--primary)':'var(--border)'};background:${overviewTodayFilter?'var(--primary-light)':'white'};color:${overviewTodayFilter?'var(--primary)':'var(--text-secondary)'};cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
             <i class="bi bi-calendar-check"></i> Today Only: ${overviewTodayFilter?'ON':'OFF'}
           </button>
@@ -2246,7 +2278,7 @@ function downloadCsvTemplate() {
   const week  = toDateStr(new Date(Date.now() + 7 * 86400000));
   const header = 'name,assignee,startDate,endDate,progress,memo';
   const example = `Task A,${currentUser},${today},${week},0,Sample memo`;
-  const blob = new Blob([header + '\n' + example], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\uFEFF' + header + '\n' + example], { type: 'text/csv;charset=utf-8;' });
   const url  = URL.createObjectURL(blob);
   const a    = Object.assign(document.createElement('a'), { href: url, download: 'task_template.csv' });
   a.click(); URL.revokeObjectURL(url);
@@ -2260,7 +2292,8 @@ function parseCsvFile(input) {
   const reader = new FileReader();
   reader.onload = e => {
     try {
-      const lines = e.target.result.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim());
+      const raw = e.target.result.replace(/^\uFEFF/, ''); // UTF-8 BOM を除去
+      const lines = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim());
       if (lines.length < 2) { showCsvError('CSV must have a header row and at least one task.'); return; }
 
       // ヘッダーを解析（小文字・トリム）
@@ -2303,7 +2336,7 @@ function parseCsvFile(input) {
       renderCsvPreview(rows, errorCount);
     } catch(e) { showCsvError('Failed to parse CSV: ' + e.message); }
   };
-  reader.readAsText(file);
+  reader.readAsText(file, 'UTF-8');
 }
 
 function parseCsvLine(line) {
@@ -2413,7 +2446,7 @@ function exportCsvTasks() {
   );
 
   const csv      = [header, ...lines].join('\n');
-  const blob     = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const blob     = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
   const url      = URL.createObjectURL(blob);
   const filename = `${proj.name.replace(/[\\/:*?"<>|]/g,'_')}_tasks.csv`;
   const a        = Object.assign(document.createElement('a'), { href: url, download: filename });
@@ -2631,6 +2664,119 @@ async function submitSelfPassword() {
     errEl.textContent = 'Server error. Please try again.';
     errEl.style.display = 'block';
   }
+}
+
+// ================================================================
+// Copy Member View to Clipboard
+// ================================================================
+function copyMemberViewToClipboard() {
+  const data = loadData();
+  const projects = data.projects.filter(p => !p.archived && (userType !== 'partner' || p.visibility !== 'employee_only'));
+
+  const memberMap = buildMemberMap(projects);
+  let memberNames = Object.keys(memberMap).sort((a,b) =>
+    a==='Unassigned'?1 : b==='Unassigned'?-1 : a.localeCompare(b,'ja'));
+
+  // メンバーフィルター適用（デフォルトは Unassigned 除外）
+  if (overviewMemberFilter) {
+    memberNames = memberNames.filter(n => n === overviewMemberFilter);
+  } else {
+    memberNames = memberNames.filter(n => n !== 'Unassigned');
+  }
+
+  const todayStr = toDateStr(new Date());
+
+  function shortDate(s) {
+    if (!s) return '';
+    const d = new Date(s + 'T00:00:00');
+    return `${d.getMonth()+1}/${d.getDate()}`;
+  }
+
+  const lines = [];
+  memberNames.forEach(name => {
+    const allTasks = memberMap[name];
+    const tasks = overviewTodayFilter
+      ? allTasks.filter(({task}) => task.startDate <= todayStr && task.endDate >= todayStr)
+      : allTasks;
+    if (!tasks.length) return;
+
+    lines.push(name);
+    tasks.forEach(({task, proj}) => {
+      const dateStr = `${shortDate(task.startDate)}-${shortDate(task.endDate)}`;
+      lines.push(`    ${proj.name}　${task.name}：${dateStr}`);
+    });
+  });
+
+  if (!lines.length) { showToast('No tasks to copy.'); return; }
+
+  navigator.clipboard.writeText(lines.join('\n')).then(() => {
+    showToast('Copied to clipboard!');
+  }).catch(() => {
+    showToast('Copy failed. Please try again.');
+  });
+}
+
+// ================================================================
+// Copy Gantt to Clipboard
+// ================================================================
+function copyGanttToClipboard() {
+  const data = loadData();
+  const proj = data.projects.find(p => p.id === currentProjectId);
+  if (!proj) return;
+
+  // 現在表示中の行を再構築（フィルター・折りたたみ状態を反映）
+  const allRows = buildRows(proj.tasks);
+  function taskHasMatch(task) {
+    if (task.assignee === projectMemberFilter) return true;
+    if (task.children) return task.children.some(c => taskHasMatch(c));
+    return false;
+  }
+  const rows = projectMemberFilter
+    ? allRows.filter(({ task, depth }) => depth === 0 ? taskHasMatch(task) : task.assignee === projectMemberFilter)
+    : allRows;
+
+  // 日付を M/D 形式にフォーマット
+  function shortDate(s) {
+    if (!s) return '';
+    const d = new Date(s + 'T00:00:00');
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  // テキスト生成（サブタスクはインデント）
+  const lines = rows.map(({ task, depth }) => {
+    const indent = '    '.repeat(depth);
+    const dateStr = `${shortDate(task.startDate)}-${shortDate(task.endDate)}`;
+    const assignee = task.assignee ? `  ${task.assignee}` : '';
+    return `${indent}${task.name}  ${dateStr}${assignee}`;
+  });
+
+  navigator.clipboard.writeText(lines.join('\n')).then(() => {
+    showToast('Copied to clipboard!');
+  }).catch(() => {
+    showToast('Copy failed. Please try again.');
+  });
+}
+
+function showToast(msg) {
+  let toast = document.getElementById('gantt-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'gantt-toast';
+    toast.style.cssText = [
+      'position:fixed', 'bottom:28px', 'right:28px',
+      'background:#1F2937', 'color:white',
+      'padding:10px 20px', 'border-radius:10px',
+      'font-size:13px', 'font-weight:600',
+      'z-index:9999', 'opacity:0',
+      'transition:opacity .2s', 'pointer-events:none',
+      'box-shadow:0 4px 16px rgba(0,0,0,.25)'
+    ].join(';');
+    document.body.appendChild(toast);
+  }
+  toast.textContent = msg;
+  toast.style.opacity = '1';
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2200);
 }
 
 // Sidebar resize
