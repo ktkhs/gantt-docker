@@ -37,6 +37,91 @@ async function waitForDB(retries = 10, delay = 3000) {
   process.exit(1);
 }
 
+// tasks テーブル作成 + JSONB からのデータ移行
+async function initSchema() {
+  // tasks テーブルを作成（既存の場合はスキップ）
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tasks (
+      id          SERIAL PRIMARY KEY,
+      project_id  TEXT    NOT NULL,
+      parent_id   INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+      name        TEXT    NOT NULL,
+      assignee    TEXT    NOT NULL DEFAULT '',
+      start_date  TEXT    NOT NULL,
+      end_date    TEXT    NOT NULL,
+      progress    INTEGER NOT NULL DEFAULT 0,
+      color       TEXT    NOT NULL DEFAULT '#6366F1',
+      memo        TEXT    NOT NULL DEFAULT '',
+      sort_order  INTEGER NOT NULL DEFAULT 0,
+      created_at  TIMESTAMPTZ DEFAULT NOW(),
+      updated_at  TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  // created_by カラムが存在しない場合は追加（既存テーブルへの対応）
+  await pool.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by TEXT NOT NULL DEFAULT ''`);
+  console.log('[DB] tasks テーブルを確認しました');
+
+  // JSONB にタスクが残っていれば tasks テーブルへ移行（一度だけ）
+  const taskCount = await pool.query('SELECT COUNT(*) FROM tasks');
+  if (parseInt(taskCount.rows[0].count, 10) > 0) {
+    console.log('[Migration] tasks テーブルにデータが存在します。移行をスキップします');
+    return;
+  }
+  const dataResult = await pool.query('SELECT data FROM app_data WHERE id = 1');
+  if (!dataResult.rows.length) return;
+
+  const appData = dataResult.rows[0].data;
+  let migrated = 0;
+
+  async function insertTask(task, projectId, parentDbId, sortOrder) {
+    const r = await pool.query(
+      `INSERT INTO tasks (project_id, parent_id, name, assignee, start_date, end_date, progress, color, memo, sort_order, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [projectId, parentDbId || null,
+       task.name || '', task.assignee || '',
+       task.startDate || task.start_date || '',
+       task.endDate   || task.end_date   || '',
+       task.progress  || 0,
+       task.color     || '#6366F1',
+       task.memo      || '',
+       sortOrder,
+       task.createdAt ? new Date(task.createdAt) : new Date()]
+    );
+    migrated++;
+    const newId = r.rows[0].id;
+    for (let i = 0; i < (task.children || []).length; i++) {
+      await insertTask(task.children[i], projectId, newId, i);
+    }
+  }
+
+  for (const proj of (appData.projects || [])) {
+    for (let i = 0; i < (proj.tasks || []).length; i++) {
+      await insertTask(proj.tasks[i], proj.id, null, i);
+    }
+  }
+  if (migrated > 0) console.log(`[Migration] ${migrated} タスクを tasks テーブルへ移行しました`);
+}
+
+// tasks テーブルからプロジェクト別タスクツリーを組み立てる
+function buildTaskTree(allTasks, projectId, parentId) {
+  return allTasks
+    .filter(t => t.project_id === projectId && t.parent_id == parentId)
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map(t => ({
+      id:        String(t.id),
+      name:      t.name,
+      assignee:  t.assignee || '',
+      startDate: t.start_date,
+      endDate:   t.end_date,
+      progress:  t.progress,
+      color:     t.color,
+      memo:      t.memo || '',
+      children:   buildTaskTree(allTasks, projectId, t.id),
+      createdAt:  t.created_at,
+      createdBy:  t.created_by || ''
+    }));
+}
+
 // ================================================================
 // ミドルウェア
 // ================================================================
@@ -167,25 +252,8 @@ app.post('/api/auth/change-username', authMiddleware, async (req, res) => {
     const oldUsername = req.user.username;
     await pool.query('UPDATE users SET username = $1 WHERE id = $2', [newUsername, req.user.id]);
 
-    // app_data 内の assignee を一括置換
-    const appDataResult = await pool.query('SELECT data FROM app_data WHERE id = 1');
-    if (appDataResult.rows.length > 0) {
-      const appData = appDataResult.rows[0].data;
-      function renameAssigneeInTasks(tasks) {
-        if (!Array.isArray(tasks)) return tasks;
-        return tasks.map(task => {
-          const updated = { ...task };
-          if (updated.assignee === oldUsername) updated.assignee = newUsername;
-          if (Array.isArray(updated.children)) updated.children = renameAssigneeInTasks(updated.children);
-          return updated;
-        });
-      }
-      const updatedData = {
-        ...appData,
-        projects: (appData.projects || []).map(proj => ({ ...proj, tasks: renameAssigneeInTasks(proj.tasks) }))
-      };
-      await pool.query('UPDATE app_data SET data = $1 WHERE id = 1', [JSON.stringify(updatedData)]);
-    }
+    // tasks テーブルの assignee を一括置換
+    await pool.query('UPDATE tasks SET assignee=$1 WHERE assignee=$2', [newUsername, oldUsername]);
 
     res.json({ ok: true, oldUsername, newUsername });
   } catch (e) {
@@ -198,34 +266,46 @@ app.post('/api/auth/change-username', authMiddleware, async (req, res) => {
 // データ API
 // ================================================================
 
-// GET /api/data  共有プロジェクトデータ取得
+// GET /api/data  共有プロジェクトデータ取得（tasks テーブルからツリーを組み立て）
 app.get('/api/data', authMiddleware, async (req, res) => {
   try {
-    const result = await pool.query('SELECT data FROM app_data WHERE id = 1');
-    let data = result.rows[0]?.data || { projects: [] };
-    // パートナーには社員専用プロジェクトを返さない
+    const [dataResult, tasksResult] = await Promise.all([
+      pool.query('SELECT data FROM app_data WHERE id = 1'),
+      pool.query('SELECT * FROM tasks ORDER BY project_id, sort_order ASC')
+    ]);
+    const meta   = dataResult.rows[0]?.data || { projects: [] };
+    const allTasks = tasksResult.rows;
+
+    let projects = (meta.projects || []).map(proj => ({
+      ...proj,
+      tasks: buildTaskTree(allTasks, proj.id, null)
+    }));
+
     if (req.user.userType === 'partner') {
-      data = {
-        ...data,
-        projects: (data.projects || []).filter(p => p.visibility !== 'employee_only')
-      };
+      projects = projects.filter(p => p.visibility !== 'employee_only');
     }
-    res.json(data);
+    res.json({ ...meta, projects });
   } catch (e) {
     console.error('[get-data]', e);
     res.status(500).json({ error: 'サーバーエラー' });
   }
 });
 
-// PUT /api/data  共有プロジェクトデータ保存
+// PUT /api/data  プロジェクトメタデータ保存（tasks は tasks テーブルで管理するため除外）
 app.put('/api/data', authMiddleware, async (req, res) => {
   const data = req.body;
   if (!data || !Array.isArray(data.projects)) return res.status(400).json({ error: '不正なデータ形式です' });
 
+  // tasks フィールドを除いたメタデータのみ JSONB へ保存
+  const dataToSave = {
+    ...data,
+    projects: data.projects.map(({ tasks, ...proj }) => proj)
+  };
+
   try {
     await pool.query(
       'INSERT INTO app_data (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = $1',
-      [JSON.stringify(data)]
+      [JSON.stringify(dataToSave)]
     );
     res.json({ ok: true });
   } catch (e) {
@@ -353,34 +433,8 @@ app.post('/api/admin/users/:id/rename', authMiddleware, adminMiddleware, async (
     // usersテーブルを更新
     await pool.query('UPDATE users SET username = $1 WHERE id = $2', [newUsername, targetId]);
 
-    // app_data 内の assignee を一括置換（再帰的に子タスクも含む）
-    const appDataResult = await pool.query('SELECT data FROM app_data WHERE id = 1');
-    if (appDataResult.rows.length > 0) {
-      const appData = appDataResult.rows[0].data;
-
-      function renameAssigneeInTasks(tasks) {
-        if (!Array.isArray(tasks)) return tasks;
-        return tasks.map(task => {
-          const updated = { ...task };
-          if (updated.assignee === oldUsername) updated.assignee = newUsername;
-          if (Array.isArray(updated.children)) {
-            updated.children = renameAssigneeInTasks(updated.children);
-          }
-          return updated;
-        });
-      }
-
-      const updatedProjects = (appData.projects || []).map(proj => ({
-        ...proj,
-        tasks: renameAssigneeInTasks(proj.tasks)
-      }));
-      const updatedData = { ...appData, projects: updatedProjects };
-
-      await pool.query(
-        'UPDATE app_data SET data = $1 WHERE id = 1',
-        [JSON.stringify(updatedData)]
-      );
-    }
+    // tasks テーブルの assignee を一括置換
+    await pool.query('UPDATE tasks SET assignee=$1 WHERE assignee=$2', [newUsername, oldUsername]);
 
     res.json({ ok: true, oldUsername, newUsername });
   } catch (e) {
@@ -410,6 +464,117 @@ app.post('/api/admin/users/:id/set-type', authMiddleware, adminMiddleware, async
 });
 
 // ================================================================
+// タスク CRUD API（tasks テーブルで管理）
+// ================================================================
+
+// POST /api/tasks  タスク新規作成
+app.post('/api/tasks', authMiddleware, async (req, res) => {
+  const { projectId, parentId, name, assignee, startDate, endDate, progress, color, memo } = req.body;
+  if (!projectId || !name || !startDate || !endDate)
+    return res.status(400).json({ error: '必須フィールドが不足しています' });
+  try {
+    const sortRes = await pool.query(
+      `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+       FROM tasks WHERE project_id=$1 AND parent_id IS NOT DISTINCT FROM $2`,
+      [projectId, parentId ? parseInt(parentId, 10) : null]
+    );
+    const r = await pool.query(
+      `INSERT INTO tasks (project_id, parent_id, name, assignee, start_date, end_date, progress, color, memo, sort_order, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [projectId, parentId ? parseInt(parentId, 10) : null,
+       name, assignee || '', startDate, endDate,
+       progress || 0, color || '#6366F1', memo || '',
+       sortRes.rows[0].next_order, req.user.username]
+    );
+    res.json({ id: r.rows[0].id });
+  } catch (e) {
+    console.error('[post-tasks]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// PUT /api/tasks/:id  タスク更新
+app.put('/api/tasks/:id', authMiddleware, async (req, res) => {
+  const taskId = parseInt(req.params.id, 10);
+  if (isNaN(taskId)) return res.status(400).json({ error: '無効なタスクIDです' });
+  const { name, assignee, startDate, endDate, progress, color, memo } = req.body;
+  try {
+    await pool.query(
+      `UPDATE tasks SET name=$1, assignee=$2, start_date=$3, end_date=$4,
+       progress=$5, color=$6, memo=$7, updated_at=NOW() WHERE id=$8`,
+      [name, assignee || '', startDate, endDate, progress || 0, color, memo || '', taskId]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[put-task]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// PUT /api/tasks/:id/parent  親タスク変更（parent_id=null でトップレベルへ）
+app.put('/api/tasks/:id/parent', authMiddleware, async (req, res) => {
+  const taskId  = parseInt(req.params.id, 10);
+  if (isNaN(taskId)) return res.status(400).json({ error: '無効なタスクIDです' });
+  const newParentId = req.body.parentId ? parseInt(req.body.parentId, 10) : null;
+
+  if (newParentId === taskId) return res.status(400).json({ error: '自分自身を親タスクに設定できません' });
+
+  if (newParentId) {
+    // 循環参照チェック（taskId の子孫に newParentId が含まれないか）
+    const desc = await pool.query(`
+      WITH RECURSIVE d AS (
+        SELECT id FROM tasks WHERE id=$1
+        UNION ALL SELECT t.id FROM tasks t JOIN d ON t.parent_id=d.id
+      ) SELECT id FROM d WHERE id=$2`, [taskId, newParentId]);
+    if (desc.rows.length > 0)
+      return res.status(400).json({ error: '循環参照が発生するため設定できません' });
+  }
+
+  try {
+    await pool.query(
+      'UPDATE tasks SET parent_id=$1, updated_at=NOW() WHERE id=$2',
+      [newParentId, taskId]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[put-task-parent]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// DELETE /api/tasks/:id  タスク削除（子タスクも CASCADE）
+app.delete('/api/tasks/:id', authMiddleware, async (req, res) => {
+  const taskId = parseInt(req.params.id, 10);
+  if (isNaN(taskId)) return res.status(400).json({ error: '無効なタスクIDです' });
+  try {
+    await pool.query('DELETE FROM tasks WHERE id=$1', [taskId]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[delete-task]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// PUT /api/projects/:projectId/tasks/reorder  ドラッグ並び替え
+app.put('/api/projects/:projectId/tasks/reorder', authMiddleware, async (req, res) => {
+  const { projectId } = req.params;
+  const { orderedIds } = req.body;
+  if (!Array.isArray(orderedIds)) return res.status(400).json({ error: '不正なデータ形式です' });
+  try {
+    for (let i = 0; i < orderedIds.length; i++) {
+      await pool.query(
+        'UPDATE tasks SET sort_order=$1 WHERE id=$2 AND project_id=$3',
+        [i, parseInt(orderedIds[i], 10), projectId]
+      );
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[reorder-tasks]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// ================================================================
 // ヘルスチェック
 // ================================================================
 app.get('/api/health', async (req, res) => {
@@ -429,7 +594,7 @@ app.get('*', (req, res) => {
 // ================================================================
 // 起動
 // ================================================================
-waitForDB().then(() => {
+waitForDB().then(initSchema).then(() => {
   app.listen(PORT, () => {
     console.log(`[Server] http://localhost:${PORT} で起動しました`);
   });

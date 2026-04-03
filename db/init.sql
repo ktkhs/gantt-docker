@@ -38,6 +38,23 @@ CREATE TABLE IF NOT EXISTS app_data (
 -- 初期行を挿入（存在しない場合のみ）
 INSERT INTO app_data (id, data) VALUES (1, '{"projects":[]}') ON CONFLICT DO NOTHING;
 
+-- タスクテーブル（parent_id で親子関係を管理、id SERIAL がチケット番号）
+CREATE TABLE IF NOT EXISTS tasks (
+  id          SERIAL PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  parent_id   INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  assignee    TEXT    NOT NULL DEFAULT '',
+  start_date  TEXT    NOT NULL,
+  end_date    TEXT    NOT NULL,
+  progress    INTEGER NOT NULL DEFAULT 0,
+  color       TEXT    NOT NULL DEFAULT '#6366F1',
+  memo        TEXT    NOT NULL DEFAULT '',
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- 初回登録ユーザーを自動的に管理者にするトリガー
 CREATE OR REPLACE FUNCTION set_first_user_admin()
 RETURNS TRIGGER AS $$

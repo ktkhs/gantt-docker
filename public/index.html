@@ -335,6 +335,12 @@
         <!-- Left: form fields -->
         <div>
           <div class="form-group">
+            <label class="form-label">Parent Task ID <span style="font-size:11px;font-weight:400;color:#9CA3AF;">(blank = top-level)</span></label>
+            <input class="form-input" id="task-parent-no-input" type="number" min="1" placeholder="e.g. 3"
+              oninput="previewParentTask(this.value)">
+            <div id="parent-task-preview" style="min-height:16px;font-size:11px;margin-top:2px;"></div>
+          </div>
+          <div class="form-group" style="margin-top:4px;">
             <label class="form-label">Task Name <span style="color:#EF4444">*</span></label>
             <input class="form-input" id="task-name-input" placeholder="e.g. Create design draft" maxlength="60">
           </div>
@@ -371,9 +377,12 @@
         </div>
       </div>
     </div>
-    <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="closeTaskModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveTask()">Save</button>
+    <div class="modal-footer" style="justify-content:space-between;align-items:center;">
+      <div id="task-meta-info" style="font-size:11px;color:#9CA3AF;line-height:1.6;"></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-secondary" onclick="closeTaskModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveTask()">Save</button>
+      </div>
     </div>
   </div>
 </div>
@@ -416,6 +425,8 @@
           <table style="width:100%;border-collapse:collapse;font-size:12px;">
             <thead>
               <tr style="background:#F9FAFB;position:sticky;top:0;">
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">No</th>
+                <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Parent</th>
                 <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Task Name</th>
                 <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Assignee</th>
                 <th style="padding:8px 12px;text-align:left;font-weight:700;color:var(--text-secondary);border-bottom:1px solid var(--border);">Start</th>
@@ -559,6 +570,8 @@ const collapsedTasks = new Set();  // IDs of collapsed parent tasks
 // ================================================================
 let authToken = null;
 let appData   = { projects: [] };
+// Track project deletions so merge doesn't re-add them from another user's sync
+const deletedProjectIds = new Set();
 
 function loadData() {
   return appData;
@@ -570,10 +583,41 @@ function saveData(d) {
 async function syncToServer(d) {
   if (!authToken) return;
   try {
+    // タスクは tasks テーブルで管理されるため、プロジェクトメタデータのみを同期する
+    // サーバーから最新プロジェクト一覧を取得してマージ
+    const serverRes = await fetch('/api/data', {
+      headers: { 'Authorization': 'Bearer ' + authToken }
+    });
+    if (!serverRes.ok) throw new Error('Fetch failed: ' + serverRes.status);
+    const serverData = await serverRes.json();
+
+    const localProjMap  = new Map((d.projects || []).map(p => [p.id, p]));
+    const serverProjMap = new Map((serverData.projects || []).map(p => [p.id, p]));
+
+    // ローカルのプロジェクトを基準に、tasks は常にサーバー（DB）から取得した値を使う
+    const mergedProjects = (d.projects || []).map(localProj => ({
+      ...localProj,
+      tasks: serverProjMap.get(localProj.id)?.tasks || localProj.tasks || []
+    }));
+
+    // 他ユーザーが追加したプロジェクトをマージ
+    for (const [id, proj] of serverProjMap) {
+      if (!localProjMap.has(id) && !deletedProjectIds.has(id)) {
+        mergedProjects.push(proj);
+      }
+    }
+
+    const mergedData = { ...d, projects: mergedProjects };
+
+    if (mergedProjects.length !== (d.projects || []).length) {
+      appData = mergedData;
+      renderAll();
+    }
+
     await fetch('/api/data', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
-      body: JSON.stringify(d)
+      body: JSON.stringify(mergedData)
     });
   } catch (e) {
     console.warn('[sync] Failed to save to server', e);
@@ -732,6 +776,20 @@ function findTask(tasks, id) {
   return null;
 }
 
+
+// Remove a task from the tree and return it
+function removeTaskFromTree(tasks, taskId) {
+  const idx = tasks.findIndex(t => t.id === taskId);
+  if (idx !== -1) return tasks.splice(idx, 1)[0];
+  for (const t of tasks) {
+    if (t.children && t.children.length) {
+      const removed = removeTaskFromTree(t.children, taskId);
+      if (removed) return removed;
+    }
+  }
+  return null;
+}
+
 // Find parent task id of a given task id
 function findParentId(tasks, childId, parentId=null) {
   for (const t of tasks) {
@@ -818,6 +876,7 @@ function saveProject() {
 }
 function deleteProject(id) {
   if (!confirm('Are you sure you want to delete this project? This action cannot be undone. All tasks will be deleted.')) return;
+  deletedProjectIds.add(id);
   const data = loadData();
   data.projects = data.projects.filter(p=>p.id!==id);
   saveData(data);
@@ -840,29 +899,40 @@ function restoreProject(id) {
   saveData(data);
   renderAll();
 }
-function duplicateProject(id) {
+async function duplicateProject(id) {
   const data = loadData();
   const src = data.projects.find(p=>p.id===id);
   if (!src) return;
-  function deepCloneTasks(tasks) {
-    return tasks.map(t=>({
-      ...t,
-      id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2),
-      progress: 0,
-      children: t.children ? deepCloneTasks(t.children) : []
-    }));
-  }
-  const copy = {
-    ...src,
-    id: 'proj_' + Date.now(),
-    name: src.name + ' (Copy)',
-    archived: false,
-    tasks: deepCloneTasks(src.tasks)
-  };
+
+  // プロジェクトメタデータを複製（tasks は API で作成）
+  const newProjId = 'proj_' + Date.now();
+  const copy = { ...src, id: newProjId, name: src.name + ' (Copy)', archived: false, tasks: [] };
   data.projects.push(copy);
   saveData(data);
-  currentProjectId = copy.id;
+  currentProjectId = newProjId;
   if (showOverview) { showOverview = false; document.getElementById('overview-btn').classList.remove('active'); }
+
+  // タスクを API 経由で複製（親→子の順で再帰的に）
+  async function cloneTasks(tasks, parentDbId) {
+    for (const t of tasks) {
+      const r = await fetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({
+          projectId: newProjId, parentId: parentDbId,
+          name: t.name, assignee: t.assignee || '',
+          startDate: t.startDate, endDate: t.endDate,
+          progress: 0, color: t.color, memo: t.memo || ''
+        })
+      });
+      if (r.ok) {
+        const { id: newId } = await r.json();
+        if (t.children && t.children.length) await cloneTasks(t.children, newId);
+      }
+    }
+  }
+  await cloneTasks(src.tasks, null);
+  await refreshAppData();
   renderAll();
 }
 let archiveOpen = false;
@@ -911,6 +981,23 @@ function openTaskModal(taskId=null, parentId=null) {
   if (parentTask) { badge.style.display='block'; badgeName.textContent=parentTask.name; }
   else badge.style.display='none';
 
+  // Parent Task ID field（task.id = DB の SERIAL 値 = チケット番号）
+  const parentNoInput = document.getElementById('task-parent-no-input');
+  const preview = document.getElementById('parent-task-preview');
+  preview.textContent = '';
+  if (task && proj) {
+    // 編集時: 現在の親タスクの id を表示
+    const curParentId = findParentId(proj.tasks, task.id);
+    const curParent = curParentId ? findTask(proj.tasks, curParentId) : null;
+    parentNoInput.value = curParent ? curParent.id : '';
+    if (curParent) preview.innerHTML = `<span style="color:#059669;"><i class="bi bi-check-circle-fill"></i> #${curParent.id}: ${esc(curParent.name)}</span>`;
+  } else if (parentTask) {
+    parentNoInput.value = parentTask.id || '';
+    if (parentTask.id) preview.innerHTML = `<span style="color:#059669;"><i class="bi bi-check-circle-fill"></i> #${parentTask.id}: ${esc(parentTask.name)}</span>`;
+  } else {
+    parentNoInput.value = '';
+  }
+
   // Fields
   document.getElementById('task-name-input').value = task ? task.name : '';
   // Generate assignee select options from userList
@@ -937,6 +1024,16 @@ function openTaskModal(taskId=null, parentId=null) {
   else if (proj) selectedTaskColor = TASK_COLORS[proj.tasks.length % TASK_COLORS.length];
   else selectedTaskColor = TASK_COLORS[0];
 
+  // 作成日時・作成者（編集時のみ表示）
+  const metaEl = document.getElementById('task-meta-info');
+  if (task && task.createdAt) {
+    const d = new Date(task.createdAt);
+    const dateStr = `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+    metaEl.innerHTML = `<i class="bi bi-clock" style="margin-right:3px;"></i>Created: ${dateStr}${task.createdBy ? `&nbsp;&nbsp;<i class="bi bi-person" style="margin-right:3px;"></i>${esc(task.createdBy)}` : ''}`;
+  } else {
+    metaEl.innerHTML = '';
+  }
+
   document.getElementById('task-modal').style.display = 'flex';
   setTimeout(()=>document.getElementById('task-name-input').focus(), 80);
 }
@@ -944,7 +1041,21 @@ function closeTaskModal() {
   document.getElementById('task-modal').style.display='none';
   editingTaskId=null; currentParentId=null;
 }
-function saveTask() {
+function previewParentTask(val) {
+  const preview = document.getElementById('parent-task-preview');
+  const id = parseInt(val, 10);
+  if (!id) { preview.textContent = ''; return; }
+  const data = loadData();
+  const proj = data.projects.find(p => p.id === currentProjectId);
+  if (!proj) return;
+  const found = findTask(proj.tasks, String(id));
+  if (found) {
+    preview.innerHTML = `<span style="color:#059669;"><i class="bi bi-check-circle-fill"></i> #${id}: ${esc(found.name)}</span>`;
+  } else {
+    preview.innerHTML = `<span style="color:#EF4444;"><i class="bi bi-x-circle-fill"></i> #${id} が見つかりません</span>`;
+  }
+}
+async function saveTask() {
   const name     = document.getElementById('task-name-input').value.trim();
   const assignee = document.getElementById('task-assignee-input').value.trim();
   const start    = document.getElementById('task-start-input').value;
@@ -960,46 +1071,85 @@ function saveTask() {
   const proj = data.projects.find(p=>p.id===currentProjectId);
   if (!proj) return;
 
-  const taskData = { name, assignee, startDate:start, endDate:end, progress, color:selectedTaskColor, memo };
+  const newParentIdRaw = document.getElementById('task-parent-no-input').value.trim();
+  const newParentId    = newParentIdRaw ? parseInt(newParentIdRaw, 10) : null;
 
-  if (editingTaskId) {
-    // Edit existing task (parent or child)
-    const task = findTask(proj.tasks, editingTaskId);
-    if (task) Object.assign(task, taskData);
-  } else if (currentParentId) {
-    // Add new child task to a parent
-    const parentTask = findTask(proj.tasks, currentParentId);
-    if (!parentTask.children) parentTask.children = [];
-    parentTask.children.push({ id:uid(), ...taskData, children:[], createdAt:now() });
-  } else {
-    // Add new top-level task
-    proj.tasks.push({ id:uid(), ...taskData, children:[], createdAt:now() });
+  try {
+    if (editingTaskId) {
+      // ---- 既存タスク更新 ----
+      const r = await fetch(`/api/tasks/${editingTaskId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ name, assignee, startDate: start, endDate: end, progress, color: selectedTaskColor, memo })
+      });
+      if (!r.ok) { const e = await r.json(); alert(e.error || 'Update failed'); return; }
+
+      // 親タスクが変更された場合は別 API で移動
+      const curParentId = findParentId(proj.tasks, editingTaskId);
+      const curParentIdNum = curParentId ? parseInt(curParentId, 10) : null;
+      if (newParentId !== curParentIdNum) {
+        const pr = await fetch(`/api/tasks/${editingTaskId}/parent`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({ parentId: newParentId })
+        });
+        if (!pr.ok) { const e = await pr.json(); alert(e.error || 'Parent change failed'); return; }
+      }
+    } else {
+      // ---- 新規タスク作成 ----
+      // 親 ID: フィールドの入力値優先、次に "Add Subtask" ボタン経由の currentParentId
+      const resolvedParentId = newParentId !== null ? newParentId
+                             : (currentParentId ? parseInt(currentParentId, 10) : null);
+
+      const r = await fetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          parentId:  resolvedParentId,
+          name, assignee, startDate: start, endDate: end,
+          progress, color: selectedTaskColor, memo
+        })
+      });
+      if (!r.ok) { const e = await r.json(); alert(e.error || 'Create failed'); return; }
+    }
+  } catch(e) {
+    alert('Server error: ' + e.message);
+    return;
   }
-  saveData(data); closeTaskModal(); renderMain();
-}
-function deleteTask(taskId, parentId=null) {
-  const hasChildren = (() => {
-    const data = loadData();
-    const proj = data.projects.find(p=>p.id===currentProjectId);
-    const task = proj && findTask(proj.tasks, taskId);
-    return task && task.children && task.children.length > 0;
-  })();
-  const msg = hasChildren
-    ? 'Delete this task? All subtasks will be deleted.'
-    : 'Delete this task?';
-  if (!confirm(msg)) return;
 
+  closeTaskModal();
+  // サーバーから最新データを取得して再描画
+  await refreshAppData();
+  renderMain();
+}
+async function deleteTask(taskId) {
   const data = loadData();
   const proj = data.projects.find(p=>p.id===currentProjectId);
-  if (!proj) return;
+  const task = proj && findTask(proj.tasks, taskId);
+  const hasChildren = task && task.children && task.children.length > 0;
+  const msg = hasChildren ? 'Delete this task? All subtasks will be deleted.' : 'Delete this task?';
+  if (!confirm(msg)) return;
 
-  if (parentId) {
-    const parentTask = findTask(proj.tasks, parentId);
-    if (parentTask) parentTask.children = parentTask.children.filter(t=>t.id!==taskId);
-  } else {
-    proj.tasks = proj.tasks.filter(t=>t.id!==taskId);
+  try {
+    const r = await fetch(`/api/tasks/${taskId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${authToken}` }
+    });
+    if (!r.ok) { const e = await r.json(); alert(e.error || 'Delete failed'); return; }
+  } catch(e) {
+    alert('Server error: ' + e.message); return;
   }
-  saveData(data); renderMain();
+  await refreshAppData();
+  renderMain();
+}
+
+async function refreshAppData() {
+  if (!authToken) return;
+  try {
+    const r = await fetch('/api/data', { headers: { Authorization: `Bearer ${authToken}` } });
+    if (r.ok) appData = await r.json();
+  } catch(e) { console.warn('[refresh] failed', e); }
 }
 function toggleCollapse(taskId) {
   if (collapsedTasks.has(taskId)) collapsedTasks.delete(taskId);
@@ -1090,8 +1240,8 @@ function renderMain() {
           <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${proj.color}"></span>
           ${esc(proj.name)}
           ${proj.visibility==='employee_only' ? `<span style="background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;"><i class="bi bi-lock-fill"></i> Employees Only</span>` : ''}
-          ${proj.memo ? `<i class="bi bi-sticky-fill" style="color:var(--primary);font-size:16px;opacity:.75;cursor:pointer;" title="${esc(proj.memo)}"></i>` : ''}
         </div>
+        ${proj.memo ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:2px;margin-bottom:2px;white-space:pre-wrap;line-height:1.5;">${esc(proj.memo)}</div>` : ''}
         <div class="page-subtitle">${allTasks} tasks (incl. ${allTasks-proj.tasks.length} subtasks) · Progress ${avgProg}%
           <button class="summary-toggle-btn" onclick="toggleSummaryCards()" title="Show/hide stats">
             <i id="summary-toggle-icon" class="bi bi-chevron-${summaryCardsOpen?'up':'down'}"></i> Stats
@@ -1676,7 +1826,7 @@ function renderGantt(proj) {
   const maxDate  = addDays(allDates[allDates.length-1], 2);
   const totalDays = diffDays(minDate, maxDate) + 1;
   const COL_W    = Math.max(26, Math.min(52, Math.floor(900/totalDays)));
-  const INFO_W   = 300;
+  const INFO_W   = 360;
   const todayStr = toDateStr(new Date());
 
   ganttMeta = { COL_W, INFO_W, minDate, maxDate, totalDays };
@@ -1760,7 +1910,7 @@ function renderGantt(proj) {
           }
           ${task.assignee ? `<div class="avatar" style="background:${aColor};width:${depth===0?22:18}px;height:${depth===0?22:18}px;font-size:${depth===0?10:9}px;">${initials}</div>` : `<div style="width:${depth===0?22:18}px;flex-shrink:0;"></div>`}
           <div style="flex:1;min-width:0;">
-            <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};">${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</div>
+            <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};"><span style="font-size:10px;font-weight:600;color:#9CA3AF;background:#F3F4F6;padding:1px 5px;border-radius:4px;margin-right:4px;">#${task.id}</span>${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</div>
             <div style="display:flex;align-items:center;gap:6px;margin-top:1px;">
               ${task.assignee?`<span style="font-size:10px;color:#9CA3AF;">${esc(task.assignee)}</span>`:''}
               <span style="font-size:10px;color:#B0B4BE;">${fmtDate(task.startDate)}–${fmtDate(task.endDate)}</span>
@@ -1769,7 +1919,7 @@ function renderGantt(proj) {
           <div style="display:flex;gap:2px;flex-shrink:0;">
             ${depth===0?`<button class="btn btn-ghost" style="padding:2px 5px;font-size:10px;" onclick="openTaskModal(null,'${task.id}')" title="Add subtask"><i class="bi bi-diagram-3"></i></button>`:''}
             <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openTaskModal('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="Edit"><i class="bi bi-pencil-fill"></i></button>
-            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="deleteTask('${task.id}'${parentId?`,'${parentId}'`:',null'})" title="Delete"><i class="bi bi-trash-fill"></i></button>
+            <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="deleteTask('${task.id}')" title="Delete"><i class="bi bi-trash-fill"></i></button>
           </div>
           <div style="font-size:11px;font-weight:700;color:${prog===100?'#059669':prog>0?task.color:'#9CA3AF'};min-width:30px;text-align:right;">${prog}%</div>
         </div>
@@ -1852,6 +2002,7 @@ function renderList(proj) {
         <div style="display:flex;align-items:center;gap:8px;">
           ${hasChildren ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>` : '<div style="width:18px;"></div>'}
           <div style="width:4px;height:${isChild?26:32}px;border-radius:2px;background:${task.color};flex-shrink:0;"></div>
+          <span style="font-size:10px;font-weight:600;color:#9CA3AF;background:#F3F4F6;padding:1px 5px;border-radius:4px;flex-shrink:0;">#${task.id}</span>
           <span style="font-weight:${isChild?500:600};font-size:${isChild?12:13}px;">${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</span>
           ${hasChildren?`<span style="font-size:10px;color:#9CA3AF;background:#F3F4F6;padding:1px 6px;border-radius:10px;">${task.children.length} sub</span>`:''}
         </div>
@@ -1869,7 +2020,7 @@ function renderList(proj) {
         <div style="display:flex;gap:3px;">
           ${!isChild?`<button class="btn btn-ghost btn-xs" onclick="openTaskModal(null,'${task.id}')" title="Add subtask"><i class="bi bi-diagram-3"></i></button>`:''}
           <button class="btn btn-ghost btn-xs" onclick="openTaskModal('${task.id}'${parentId?`,'${parentId}'`:',null'})"><i class="bi bi-pencil-fill"></i></button>
-          <button class="btn btn-ghost btn-xs" style="color:#EF4444;" onclick="deleteTask('${task.id}'${parentId?`,'${parentId}'`:',null'})"><i class="bi bi-trash-fill"></i></button>
+          <button class="btn btn-ghost btn-xs" style="color:#EF4444;" onclick="deleteTask('${task.id}')"><i class="bi bi-trash-fill"></i></button>
         </div>
       </td>
     </tr>`;
@@ -2042,7 +2193,19 @@ document.addEventListener('mouseup', function(e) {
       const data=loadData(); const proj=data.projects.find(p=>p.id===currentProjectId);
       if(proj){
         const fi=proj.tasks.findIndex(t=>t.id===dragState.taskId);
-        if(fi!==-1){const[t]=proj.tasks.splice(fi,1);let ti=dragState.targetIndex;if(fi<ti)ti--;proj.tasks.splice(ti,0,t);saveData(data);renderMain();}
+        if(fi!==-1){
+          const[t]=proj.tasks.splice(fi,1);
+          let ti=dragState.targetIndex; if(fi<ti)ti--;
+          proj.tasks.splice(ti,0,t);
+          // DB の sort_order を更新
+          const orderedIds=proj.tasks.map(t=>t.id);
+          fetch(`/api/projects/${currentProjectId}/tasks/reorder`,{
+            method:'PUT',
+            headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+            body:JSON.stringify({orderedIds})
+          }).catch(e=>console.warn('[reorder]',e));
+          appData=data; renderMain();
+        }
       }
     }
   } else {
@@ -2276,9 +2439,16 @@ function closeCsvImportModal() {
 function downloadCsvTemplate() {
   const today = toDateStr(new Date());
   const week  = toDateStr(new Date(Date.now() + 7 * 86400000));
-  const header = 'name,assignee,startDate,endDate,progress,memo';
-  const example = `Task A,${currentUser},${today},${week},0,Sample memo`;
-  const blob = new Blob(['\uFEFF' + header + '\n' + example], { type: 'text/csv;charset=utf-8;' });
+  const week2 = toDateStr(new Date(Date.now() + 14 * 86400000));
+  const header = 'no,parentNo,name,assignee,startDate,endDate,progress,memo';
+  // no column must be blank (auto-assigned by DB); parentNo references the CSV row number (1-based)
+  const rows = [
+    `,,Parent Task,${currentUser},${today},${week2},0,This is a parent task`,
+    `,1,Child Task A,${currentUser},${today},${week},0,This is a child of row 1`,
+    `,1,Child Task B,${currentUser},${today},${week},50,Another child of row 1`,
+    `,,Top-level Task,${currentUser},${today},${week},0,No parent`
+  ];
+  const blob = new Blob(['\uFEFF' + header + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url  = URL.createObjectURL(blob);
   const a    = Object.assign(document.createElement('a'), { href: url, download: 'task_template.csv' });
   a.click(); URL.revokeObjectURL(url);
@@ -2298,6 +2468,8 @@ function parseCsvFile(input) {
 
       // ヘッダーを解析（小文字・トリム）
       const headers = parseCsvLine(lines[0]).map(h => h.toLowerCase().trim());
+      const noIdx        = headers.indexOf('no');
+      const parentNoIdx  = headers.indexOf('parentno');
       const nameIdx     = headers.indexOf('name');
       const assigneeIdx = headers.indexOf('assignee');
       const startIdx    = headers.indexOf('startdate');
@@ -2311,8 +2483,15 @@ function parseCsvFile(input) {
       const week  = toDateStr(new Date(Date.now() + 7 * 86400000));
 
       const validTasks = []; let errorCount = 0;
+      // sequential row number (1-based) → DB id (filled during import)
+      // used to resolve parentNo references
+      const seqNoToDbId = {}; // populated at import time
+
       const rows = lines.slice(1).map((line, i) => {
+        const seqNo  = i + 1; // 1-based row number in CSV data
         const cols    = parseCsvLine(line);
+        const noVal   = noIdx >= 0 ? (cols[noIdx] || '').trim() : '';
+        const parentNo= parentNoIdx >= 0 ? (cols[parentNoIdx] || '').trim() : '';
         const name    = (cols[nameIdx] || '').trim();
         const assignee= assigneeIdx >= 0 ? (cols[assigneeIdx] || '').trim() : '';
         const startDate = startIdx >= 0 ? (cols[startIdx] || '').trim() : today;
@@ -2322,14 +2501,17 @@ function parseCsvFile(input) {
         const memo    = memoIdx >= 0 ? (cols[memoIdx] || '').trim() : '';
 
         let errors = [];
+        if (noVal) errors.push('"no" must be blank (auto-assigned)');
         if (!name) errors.push('name required');
         if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) errors.push('invalid startDate');
         if (endDate   && !/^\d{4}-\d{2}-\d{2}$/.test(endDate))   errors.push('invalid endDate');
+        if (parentNo && !/^\d+$/.test(parentNo)) errors.push('parentNo must be a number');
         const hasError = errors.length > 0;
-        if (hasError) errorCount++;
-        else validTasks.push({ name, assignee, startDate: startDate||today, endDate: endDate||week, progress, memo });
+        if (!hasError) {
+          validTasks.push({ seqNo, parentNo, name, assignee, startDate: startDate||today, endDate: endDate||week, progress, memo });
+        } else { errorCount++; }
 
-        return { name, assignee, startDate: startDate||today, endDate: endDate||week, progress, memo, hasError, errors };
+        return { seqNo, parentNo, name, assignee, startDate: startDate||today, endDate: endDate||week, progress, memo, hasError, errors };
       });
 
       csvParsedTasks = validTasks;
@@ -2363,9 +2545,11 @@ function renderCsvPreview(rows, errorCount) {
 
   tbody.innerHTML = rows.map(r => `
     <tr style="background:${r.hasError?'#FEF2F2':'white'};">
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;color:var(--text-secondary);font-size:11px;">${r.seqNo}</td>
+      <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;color:var(--text-secondary);font-size:11px;">${r.parentNo ? `→${r.parentNo}` : '—'}</td>
       <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;${r.hasError?'color:#EF4444;':''}">
         ${r.hasError?'<i class="bi bi-exclamation-circle-fill" style="color:#EF4444;margin-right:4px;"></i>':''}${r.name||'—'}
-        ${r.errors.length?`<div style="font-size:10px;color:#EF4444;">${r.errors.join(', ')}</div>`:''}
+        ${r.errors&&r.errors.length?`<div style="font-size:10px;color:#EF4444;">${r.errors.join(', ')}</div>`:''}
       </td>
       <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;">${r.assignee||'—'}</td>
       <td style="padding:7px 12px;border-bottom:1px solid #F3F4F6;white-space:nowrap;">${r.startDate}</td>
@@ -2388,7 +2572,7 @@ function showCsvError(msg) {
   el.textContent = msg; el.style.display = 'block';
 }
 
-function importCsvTasks() {
+async function importCsvTasks() {
   if (!csvParsedTasks.length || !currentProjectId) return;
   const data = loadData();
   const proj = data.projects.find(p => p.id === currentProjectId);
@@ -2396,24 +2580,43 @@ function importCsvTasks() {
 
   const colors = TASK_COLORS;
   let colorIdx = proj.tasks.length;
+  const btn = document.getElementById('csv-import-btn');
+  btn.disabled = true; btn.textContent = 'Importing...';
 
-  csvParsedTasks.forEach(t => {
-    proj.tasks.push({
-      id:        'task-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
-      name:      t.name,
-      assignee:  t.assignee,
-      startDate: t.startDate,
-      endDate:   t.endDate,
-      progress:  t.progress,
-      memo:      t.memo,
-      color:     colors[colorIdx % colors.length],
-      children:  []
-    });
-    colorIdx++;
-  });
+  // seqNo (1-based CSV row number) → DB id assigned after insert
+  const seqNoToDbId = {};
 
-  saveData(data);
+  try {
+    for (const t of csvParsedTasks) {
+      const parentDbId = (t.parentNo && seqNoToDbId[t.parentNo]) ? seqNoToDbId[t.parentNo] : null;
+      const res = await fetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          parentId:  parentDbId,
+          name:      t.name,
+          assignee:  t.assignee || '',
+          startDate: t.startDate,
+          endDate:   t.endDate,
+          progress:  t.progress || 0,
+          color:     colors[colorIdx % colors.length],
+          memo:      t.memo || ''
+        })
+      });
+      if (!res.ok) throw new Error(`Server error: ${res.status}`);
+      const { id } = await res.json();
+      seqNoToDbId[String(t.seqNo)] = id;
+      colorIdx++;
+    }
+  } catch(e) {
+    alert('Import error: ' + e.message);
+    btn.disabled = false; btn.textContent = 'Import';
+    return;
+  }
+
   closeCsvImportModal();
+  await refreshAppData();
   renderMain();
 }
 
@@ -2423,25 +2626,31 @@ function exportCsvTasks() {
   const proj = data.projects.find(p => p.id === currentProjectId);
   if (!proj || !proj.tasks.length) { alert('No tasks to export.'); return; }
 
-  // タスクを再帰的にフラット化（親→子の順）
-  function flattenTasks(tasks) {
-    const rows = [];
-    tasks.forEach(t => {
-      rows.push(t);
-      if (t.children && t.children.length) rows.push(...flattenTasks(t.children));
-    });
-    return rows;
+  // DFS順でフラット化し、各行に行番号(no)と親行番号(parentNo)を付与
+  function flattenWithParentRef(taskList) {
+    const flat = [];
+    function walk(tasks, parentRowNo) {
+      tasks.forEach(t => {
+        const myRowNo = flat.length + 1;
+        flat.push({ task: t, parentRowNo });
+        if (t.children && t.children.length) walk(t.children, myRowNo);
+      });
+    }
+    walk(taskList, '');
+    return flat;
   }
 
-  // CSV用にセルをエスケープ（カンマ・改行・ダブルクォートを含む場合はクォート）
+  // CSV用にセルをエスケープ
   function csvCell(val) {
     const s = String(val ?? '');
     return /[,"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
-  const header = 'name,assignee,startDate,endDate,progress,memo';
-  const lines  = flattenTasks(proj.tasks).map(t =>
-    [t.name, t.assignee||'', t.startDate||'', t.endDate||'', t.progress??0, t.memo||'']
+  const flat   = flattenWithParentRef(proj.tasks);
+  const header = 'no,parentNo,name,assignee,startDate,endDate,progress,memo';
+  const lines  = flat.map((row, i) =>
+    [i + 1, row.parentRowNo, row.task.name, row.task.assignee||'',
+     row.task.startDate||'', row.task.endDate||'', row.task.progress??0, row.task.memo||'']
       .map(csvCell).join(',')
   );
 
