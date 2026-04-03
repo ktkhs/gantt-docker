@@ -153,7 +153,7 @@
     .col-picker-wrap { position:relative; display:inline-block; }
     .col-picker-btn  { display:inline-flex;align-items:center;gap:5px;padding:3px 10px;font-size:11px;font-weight:600;color:var(--primary);background:var(--primary-light);border:none;border-radius:6px;cursor:pointer;white-space:nowrap; }
     .col-picker-btn:hover { background:#DBEAFE; }
-    .col-picker-dropdown { display:none;position:absolute;top:calc(100% + 4px);right:0;background:white;border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.12);z-index:400;padding:8px 0;min-width:150px; }
+    .col-picker-dropdown { display:none;position:fixed;background:white;border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.12);z-index:9999;padding:8px 0;min-width:150px; }
     .col-picker-wrap:focus-within .col-picker-dropdown,
     .col-picker-wrap.open .col-picker-dropdown { display:block; }
     .col-picker-item { display:flex;align-items:center;gap:8px;padding:7px 16px;font-size:12px;font-weight:500;color:var(--text);cursor:pointer;user-select:none; }
@@ -555,14 +555,16 @@ let selectedProjectColor = PROJECT_COLORS[0];
 let selectedTaskColor    = TASK_COLORS[0];
 let ganttMeta  = null;
 let dragState  = null;
-let showOverview       = false;           // 全体概要モード
-let overviewSubView    = 'project';       // 'project' | 'member'
-let overviewMemberFilter  = null;          // null = 全員, string = 特定メンバー名
-let overviewTodayFilter   = true;          // true = 今日のタスクのみ表示
+let showOverview          = false;         // 全体概要モード
+let overviewSubView       = 'project';    // 'project' | 'member'
+let overviewMemberFilter  = null;         // null = 全員, string = 特定メンバー名
+let overviewTodayFilter   = true;         // true = 今日のタスクのみ表示
+let currentProjectTasks   = [];           // 選択中プロジェクトのタスクツリー
+let overviewData          = null;         // Overview専用データ（/api/overview から取得）
 let projectMemberFilter   = null;          // プロジェクト内担当者フィルター
 let summaryCardsOpen      = false;         // サマリーカードの開閉状態
 // List view optional columns (false = hidden by default)
-let listColumns = { start:false, end:false, days:false, progress:false, status:false };
+let listColumns = { start:false, end:false, days:false, progress:false, status:false, createdBy:false, createdAt:false };
 const collapsedTasks = new Set();  // IDs of collapsed parent tasks
 
 // ================================================================
@@ -692,6 +694,7 @@ function logout() {
   localStorage.removeItem('gantt_user');
   authToken = null; appData = { projects: [] };
   currentUser = null; isAdmin = false; currentProjectId = null;
+  currentProjectTasks = []; overviewData = null;
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('app').style.display = 'none';
   document.getElementById('password-input').value = '';
@@ -725,11 +728,12 @@ async function startApp() {
 // ================================================================
 // Overview toggle
 // ================================================================
-function toggleOverview() {
+async function toggleOverview() {
   showOverview = !showOverview;
   const btn = document.getElementById('overview-btn');
   if (showOverview) {
     btn.classList.add('active');
+    await refreshOverviewData();
     renderOverviewPage();
   } else {
     btn.classList.remove('active');
@@ -904,9 +908,16 @@ async function duplicateProject(id) {
   const src = data.projects.find(p=>p.id===id);
   if (!src) return;
 
+  // 複製元のタスクツリーを取得（現在選択中でない可能性があるため専用 fetch）
+  let srcTasks = [];
+  try {
+    const r = await fetch(`/api/projects/${id}/tasks`, { headers: { Authorization: `Bearer ${authToken}` } });
+    if (r.ok) { const d = await r.json(); srcTasks = d.tasks; }
+  } catch(e) { console.warn('[duplicate] fetch tasks failed', e); }
+
   // プロジェクトメタデータを複製（tasks は API で作成）
   const newProjId = 'proj_' + Date.now();
-  const copy = { ...src, id: newProjId, name: src.name + ' (Copy)', archived: false, tasks: [] };
+  const copy = { ...src, id: newProjId, name: src.name + ' (Copy)', archived: false };
   data.projects.push(copy);
   saveData(data);
   currentProjectId = newProjId;
@@ -931,8 +942,9 @@ async function duplicateProject(id) {
       }
     }
   }
-  await cloneTasks(src.tasks, null);
+  await cloneTasks(srcTasks, null);
   await refreshAppData();
+  await refreshCurrentProjectTasks();
   renderAll();
 }
 let archiveOpen = false;
@@ -944,13 +956,14 @@ function toggleArchiveSection() {
   list.style.display = archiveOpen ? 'block' : 'none';
   btn.classList.toggle('open', archiveOpen);
 }
-function selectProject(id) {
+async function selectProject(id) {
   currentProjectId = id;
-  projectMemberFilter = null; // Reset filter when switching projects
+  projectMemberFilter = null;
   if (showOverview) {
     showOverview = false;
     document.getElementById('overview-btn').classList.remove('active');
   }
+  await refreshCurrentProjectTasks();
   renderAll();
 }
 
@@ -964,9 +977,9 @@ function openTaskModal(taskId=null, parentId=null) {
   const data = loadData();
   const proj = data.projects.find(p=>p.id===currentProjectId);
   // Find the task itself (could be parent or child)
-  const task = taskId && proj ? findTask(proj.tasks, taskId) : null;
+  const task = taskId ? findTask(currentProjectTasks, taskId) : null;
   // Find parent task info (for badge display)
-  const parentTask = parentId && proj ? findTask(proj.tasks, parentId) : null;
+  const parentTask = parentId ? findTask(currentProjectTasks, parentId) : null;
 
   // Title
   let title = 'Add Task';
@@ -985,10 +998,10 @@ function openTaskModal(taskId=null, parentId=null) {
   const parentNoInput = document.getElementById('task-parent-no-input');
   const preview = document.getElementById('parent-task-preview');
   preview.textContent = '';
-  if (task && proj) {
+  if (task) {
     // 編集時: 現在の親タスクの id を表示
-    const curParentId = findParentId(proj.tasks, task.id);
-    const curParent = curParentId ? findTask(proj.tasks, curParentId) : null;
+    const curParentId = findParentId(currentProjectTasks, task.id);
+    const curParent = curParentId ? findTask(currentProjectTasks, curParentId) : null;
     parentNoInput.value = curParent ? curParent.id : '';
     if (curParent) preview.innerHTML = `<span style="color:#059669;"><i class="bi bi-check-circle-fill"></i> #${curParent.id}: ${esc(curParent.name)}</span>`;
   } else if (parentTask) {
@@ -1021,8 +1034,7 @@ function openTaskModal(taskId=null, parentId=null) {
   // Color: Auto-assigned (user cannot select)
   if (task) selectedTaskColor = task.color;
   else if (parentTask) selectedTaskColor = parentTask.color;
-  else if (proj) selectedTaskColor = TASK_COLORS[proj.tasks.length % TASK_COLORS.length];
-  else selectedTaskColor = TASK_COLORS[0];
+  else selectedTaskColor = TASK_COLORS[currentProjectTasks.length % TASK_COLORS.length];
 
   // 作成日時・作成者（編集時のみ表示）
   const metaEl = document.getElementById('task-meta-info');
@@ -1045,10 +1057,7 @@ function previewParentTask(val) {
   const preview = document.getElementById('parent-task-preview');
   const id = parseInt(val, 10);
   if (!id) { preview.textContent = ''; return; }
-  const data = loadData();
-  const proj = data.projects.find(p => p.id === currentProjectId);
-  if (!proj) return;
-  const found = findTask(proj.tasks, String(id));
+  const found = findTask(currentProjectTasks, String(id));
   if (found) {
     preview.innerHTML = `<span style="color:#059669;"><i class="bi bi-check-circle-fill"></i> #${id}: ${esc(found.name)}</span>`;
   } else {
@@ -1067,9 +1076,7 @@ async function saveTask() {
   if (!end)   { shake(document.getElementById('task-end-input')); return; }
   if (start > end) { alert('End date must be on or after start date'); return; }
 
-  const data = loadData();
-  const proj = data.projects.find(p=>p.id===currentProjectId);
-  if (!proj) return;
+  if (!currentProjectId) return;
 
   const newParentIdRaw = document.getElementById('task-parent-no-input').value.trim();
   const newParentId    = newParentIdRaw ? parseInt(newParentIdRaw, 10) : null;
@@ -1085,7 +1092,7 @@ async function saveTask() {
       if (!r.ok) { const e = await r.json(); alert(e.error || 'Update failed'); return; }
 
       // 親タスクが変更された場合は別 API で移動
-      const curParentId = findParentId(proj.tasks, editingTaskId);
+      const curParentId = findParentId(currentProjectTasks, editingTaskId);
       const curParentIdNum = curParentId ? parseInt(curParentId, 10) : null;
       if (newParentId !== curParentIdNum) {
         const pr = await fetch(`/api/tasks/${editingTaskId}/parent`, {
@@ -1119,14 +1126,12 @@ async function saveTask() {
   }
 
   closeTaskModal();
-  // サーバーから最新データを取得して再描画
-  await refreshAppData();
+  await refreshCurrentProjectTasks();
+  await refreshAppData(); // taskCount バッジ更新
   renderMain();
 }
 async function deleteTask(taskId) {
-  const data = loadData();
-  const proj = data.projects.find(p=>p.id===currentProjectId);
-  const task = proj && findTask(proj.tasks, taskId);
+  const task = findTask(currentProjectTasks, taskId);
   const hasChildren = task && task.children && task.children.length > 0;
   const msg = hasChildren ? 'Delete this task? All subtasks will be deleted.' : 'Delete this task?';
   if (!confirm(msg)) return;
@@ -1140,7 +1145,8 @@ async function deleteTask(taskId) {
   } catch(e) {
     alert('Server error: ' + e.message); return;
   }
-  await refreshAppData();
+  await refreshCurrentProjectTasks();
+  await refreshAppData(); // taskCount バッジ更新
   renderMain();
 }
 
@@ -1150,6 +1156,34 @@ async function refreshAppData() {
     const r = await fetch('/api/data', { headers: { Authorization: `Bearer ${authToken}` } });
     if (r.ok) appData = await r.json();
   } catch(e) { console.warn('[refresh] failed', e); }
+}
+
+async function refreshCurrentProjectTasks() {
+  if (!currentProjectId || !authToken) return;
+  try {
+    const r = await fetch(`/api/projects/${currentProjectId}/tasks`, {
+      headers: { Authorization: `Bearer ${authToken}` }
+    });
+    if (r.ok) {
+      const { tasks } = await r.json();
+      currentProjectTasks = tasks;
+    }
+  } catch(e) { console.warn('[refresh-tasks] failed', e); }
+}
+
+async function refreshOverviewData() {
+  if (!authToken) return;
+  try {
+    const r = await fetch('/api/overview', { headers: { Authorization: `Bearer ${authToken}` } });
+    if (r.ok) overviewData = await r.json();
+  } catch(e) { console.warn('[refresh-overview] failed', e); }
+}
+
+function getProjectWithTasks() {
+  const data = loadData();
+  const proj = data.projects.find(p => p.id === currentProjectId);
+  if (!proj) return null;
+  return { ...proj, tasks: currentProjectTasks };
 }
 function toggleCollapse(taskId) {
   if (collapsedTasks.has(taskId)) collapsedTasks.delete(taskId);
@@ -1179,7 +1213,7 @@ function renderSidebar() {
         <span class="project-name">${esc(p.name)}</span>
         ${p.visibility==='employee_only' ? `<i class="bi bi-lock-fill" style="font-size:10px;color:#9CA3AF;" title="Employees Only"></i>` : ''}
         ${p.memo ? `<i class="bi bi-sticky-fill memo-icon" title="${esc(p.memo)}"></i>` : ''}
-        <span class="project-count">${countAllTasks(p.tasks)}</span>
+        <span class="project-count">${p.taskCount || 0}</span>
         <div class="project-actions" onclick="event.stopPropagation()">
           <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openProjectModal('${p.id}')" title="Edit"><i class="bi bi-pencil-fill"></i></button>
           <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="archiveProject('${p.id}')" title="Archive"><i class="bi bi-archive-fill"></i></button>
@@ -1223,8 +1257,7 @@ function renderMain() {
     area.innerHTML = `<div class="empty-state"><div class="empty-icon">📋</div><h3>Select a project</h3><p>Choose a project from the sidebar or create a new one</p></div>`;
     return;
   }
-  const data = loadData();
-  const proj = data.projects.find(p=>p.id===currentProjectId);
+  const proj = getProjectWithTasks();
   if (!proj) { currentProjectId=null; renderMain(); return; }
 
   const allTasks   = countAllTasks(proj.tasks);
@@ -1329,8 +1362,9 @@ function buildMemberMap(projects) {
 // ================================================================
 function renderOverviewPage() {
   const area = document.getElementById('main-area');
-  const data = loadData();
-  const projects = data.projects.filter(p=>!p.archived && (userType !== 'partner' || p.visibility !== 'employee_only'));
+  if (!overviewData) { area.innerHTML = '<div class="overview-empty" style="padding:60px 20px;text-align:center;color:var(--text-secondary);">Loading...</div>'; return; }
+  // overviewData はサーバー側で archived 除外済み。partner 向け visibility フィルターのみ追加
+  const projects = overviewData.projects.filter(p => userType !== 'partner' || p.visibility !== 'employee_only');
 
   // ---- Overall stats ----
   const totalProjects = projects.length;
@@ -2011,8 +2045,10 @@ function renderList(proj) {
       ${c.start    ? `<td style="font-size:12px;">${fmtDate(task.startDate)}</td>` : ''}
       ${c.end      ? `<td style="font-size:12px;">${fmtDate(task.endDate)}</td>` : ''}
       ${c.days     ? `<td style="font-size:12px;color:#6B7280;">${days}d</td>` : ''}
-      ${c.progress ? `<td style="min-width:100px;"><div style="display:flex;align-items:center;gap:6px;"><div class="progress-outer" style="flex:1;height:6px;"><div class="progress-inner" style="width:${prog}%;background:${task.color};"></div></div><span style="font-size:10px;font-weight:700;color:${task.color};min-width:28px;">${prog}%</span></div></td>` : ''}
-      ${c.status   ? `<td><span class="badge ${sc}">${sl}</span></td>` : ''}
+      ${c.progress   ? `<td style="min-width:100px;"><div style="display:flex;align-items:center;gap:6px;"><div class="progress-outer" style="flex:1;height:6px;"><div class="progress-inner" style="width:${prog}%;background:${task.color};"></div></div><span style="font-size:10px;font-weight:700;color:${task.color};min-width:28px;">${prog}%</span></div></td>` : ''}
+      ${c.status     ? `<td><span class="badge ${sc}">${sl}</span></td>` : ''}
+      ${c.createdBy  ? `<td style="font-size:12px;color:#6B7280;">${task.createdBy ? esc(task.createdBy) : '—'}</td>` : ''}
+      ${c.createdAt  ? `<td style="font-size:12px;color:#6B7280;white-space:nowrap;">${task.createdAt ? (d=>{const dt=new Date(d);return dt.getFullYear()+'/'+String(dt.getMonth()+1).padStart(2,'0')+'/'+String(dt.getDate()).padStart(2,'0')+' '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0');})(task.createdAt) : '—'}</td>` : ''}
       <td>
         ${task.memo ? `<span style="font-size:13px;color:#6B7280;white-space:pre-wrap;word-break:break-word;line-height:1.4;">${esc(task.memo)}</span>` : ''}
       </td>
@@ -2058,6 +2094,8 @@ function renderList(proj) {
             <label class="col-picker-item"><input type="checkbox" ${c.days?'checked':''} onchange="toggleListCol('days',this.checked)"> Days</label>
             <label class="col-picker-item"><input type="checkbox" ${c.progress?'checked':''} onchange="toggleListCol('progress',this.checked)"> Progress</label>
             <label class="col-picker-item"><input type="checkbox" ${c.status?'checked':''} onchange="toggleListCol('status',this.checked)"> Status</label>
+            <label class="col-picker-item"><input type="checkbox" ${c.createdBy?'checked':''} onchange="toggleListCol('createdBy',this.checked)"> Created By</label>
+            <label class="col-picker-item"><input type="checkbox" ${c.createdAt?'checked':''} onchange="toggleListCol('createdAt',this.checked)"> Created At</label>
           </div>
         </div>
       </div>
@@ -2069,6 +2107,8 @@ function renderList(proj) {
           ${c.days?'<col class="col-days">':''}
           ${c.progress?'<col class="col-progress">':''}
           ${c.status?'<col class="col-status">':''}
+          ${c.createdBy?'<col style="min-width:90px;">':''}
+          ${c.createdAt?'<col style="min-width:130px;">':''}
           <col class="col-memo"><col class="col-actions">
         </colgroup>
         <thead><tr>
@@ -2079,6 +2119,8 @@ function renderList(proj) {
           ${c.days?'<th>Days</th>':''}
           ${c.progress?'<th>Progress</th>':''}
           ${c.status?'<th>Status</th>':''}
+          ${c.createdBy?'<th>Created By</th>':''}
+          ${c.createdAt?'<th>Created At</th>':''}
           <th>Memo</th><th></th>
         </tr></thead>
         <tbody>${visibleTasks.map(t=>taskRow(t,null,false)).join('')}</tbody>
@@ -2092,9 +2134,7 @@ function renderList(proj) {
 function onBarMouseDown(e, taskId, type) {
   if (dragState) return;
   e.preventDefault(); e.stopPropagation();
-  const data = loadData();
-  const proj = data.projects.find(p=>p.id===currentProjectId);
-  const task = proj && findTask(proj.tasks, taskId);
+  const task = findTask(currentProjectTasks, taskId);
   if (!task || !ganttMeta) return;
   const barEl = document.querySelector(`[data-bar-id="${taskId}"]`);
   const rowS  = document.getElementById('row-scroll');
@@ -2120,11 +2160,7 @@ function onRowMouseDown(e, taskId) {
   e.preventDefault();
   const allRows = [...document.querySelectorAll('[data-row-id]')];
   // Only reorder top-level tasks (rows with drag handle)
-  const topLevelRows = allRows.filter(r=>{
-    const data = loadData();
-    const proj = data.projects.find(p=>p.id===currentProjectId);
-    return proj && proj.tasks.some(t=>t.id===r.dataset.rowId);
-  });
+  const topLevelRows = allRows.filter(r => currentProjectTasks.some(t => t.id === r.dataset.rowId));
   if (!topLevelRows.length) return;
   const rows = topLevelRows.map(r=>{ const rect=r.getBoundingClientRect(); return { el:r, id:r.dataset.rowId, midY:rect.top+rect.height/2, rect }; });
   const ghost = document.getElementById('drag-ghost');
@@ -2176,36 +2212,31 @@ document.addEventListener('mouseup', function(e) {
   if (!dragState) return;
   const { type } = dragState;
   if (type==='move'&&dragState.currentDaysDelta!==0) {
-    const data=loadData(); const proj=data.projects.find(p=>p.id===currentProjectId);
-    const task=proj&&findTask(proj.tasks,dragState.taskId);
-    if(task){task.startDate=addDays(dragState.originalStartDate,dragState.currentDaysDelta);task.endDate=addDays(dragState.originalEndDate,dragState.currentDaysDelta);saveData(data);}
+    const task=findTask(currentProjectTasks,dragState.taskId);
+    if(task){task.startDate=addDays(dragState.originalStartDate,dragState.currentDaysDelta);task.endDate=addDays(dragState.originalEndDate,dragState.currentDaysDelta);}
     renderMain();
   } else if (type==='resize'&&dragState.currentDeltaDays!==0) {
-    const data=loadData(); const proj=data.projects.find(p=>p.id===currentProjectId);
-    const task=proj&&findTask(proj.tasks,dragState.taskId);
-    if(task){const ne=addDays(dragState.originalEndDate,dragState.currentDeltaDays);if(ne>=task.startDate){task.endDate=ne;saveData(data);}}
+    const task=findTask(currentProjectTasks,dragState.taskId);
+    if(task){const ne=addDays(dragState.originalEndDate,dragState.currentDeltaDays);if(ne>=task.startDate){task.endDate=ne;}}
     renderMain();
   } else if (type==='reorder') {
     document.getElementById('drag-ghost').style.display='none';
     document.getElementById('drag-indicator').style.display='none';
     dragState.rows.forEach(r=>r.el.style.opacity='');
     if(dragState.targetIndex!==null){
-      const data=loadData(); const proj=data.projects.find(p=>p.id===currentProjectId);
-      if(proj){
-        const fi=proj.tasks.findIndex(t=>t.id===dragState.taskId);
-        if(fi!==-1){
-          const[t]=proj.tasks.splice(fi,1);
-          let ti=dragState.targetIndex; if(fi<ti)ti--;
-          proj.tasks.splice(ti,0,t);
-          // DB の sort_order を更新
-          const orderedIds=proj.tasks.map(t=>t.id);
-          fetch(`/api/projects/${currentProjectId}/tasks/reorder`,{
-            method:'PUT',
-            headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
-            body:JSON.stringify({orderedIds})
-          }).catch(e=>console.warn('[reorder]',e));
-          appData=data; renderMain();
-        }
+      const fi=currentProjectTasks.findIndex(t=>t.id===dragState.taskId);
+      if(fi!==-1){
+        const[t]=currentProjectTasks.splice(fi,1);
+        let ti=dragState.targetIndex; if(fi<ti)ti--;
+        currentProjectTasks.splice(ti,0,t);
+        // DB の sort_order を更新
+        const orderedIds=currentProjectTasks.map(t=>t.id);
+        fetch(`/api/projects/${currentProjectId}/tasks/reorder`,{
+          method:'PUT',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+          body:JSON.stringify({orderedIds})
+        }).catch(e=>console.warn('[reorder]',e));
+        renderMain();
       }
     }
   } else {
@@ -2574,12 +2605,9 @@ function showCsvError(msg) {
 
 async function importCsvTasks() {
   if (!csvParsedTasks.length || !currentProjectId) return;
-  const data = loadData();
-  const proj = data.projects.find(p => p.id === currentProjectId);
-  if (!proj) return;
 
   const colors = TASK_COLORS;
-  let colorIdx = proj.tasks.length;
+  let colorIdx = currentProjectTasks.length;
   const btn = document.getElementById('csv-import-btn');
   btn.disabled = true; btn.textContent = 'Importing...';
 
@@ -2616,7 +2644,8 @@ async function importCsvTasks() {
   }
 
   closeCsvImportModal();
-  await refreshAppData();
+  await refreshCurrentProjectTasks();
+  await refreshAppData(); // taskCount バッジ更新
   renderMain();
 }
 
@@ -2624,7 +2653,7 @@ function exportCsvTasks() {
   if (!currentProjectId) return;
   const data = loadData();
   const proj = data.projects.find(p => p.id === currentProjectId);
-  if (!proj || !proj.tasks.length) { alert('No tasks to export.'); return; }
+  if (!proj || !currentProjectTasks.length) { alert('No tasks to export.'); return; }
 
   // DFS順でフラット化し、各行に行番号(no)と親行番号(parentNo)を付与
   function flattenWithParentRef(taskList) {
@@ -2646,7 +2675,7 @@ function exportCsvTasks() {
     return /[,"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
-  const flat   = flattenWithParentRef(proj.tasks);
+  const flat   = flattenWithParentRef(currentProjectTasks);
   const header = 'no,parentNo,name,assignee,startDate,endDate,progress,memo';
   const lines  = flat.map((row, i) =>
     [i + 1, row.parentRowNo, row.task.name, row.task.assignee||'',
@@ -2668,7 +2697,14 @@ function exportCsvTasks() {
 // ================================================================
 function toggleColPicker() {
   const wrap = document.getElementById('col-picker-wrap');
-  if (wrap) wrap.classList.toggle('open');
+  const dropdown = document.getElementById('col-picker-dropdown');
+  if (!wrap || !dropdown) return;
+  const isOpen = wrap.classList.toggle('open');
+  if (isOpen) {
+    const rect = wrap.getBoundingClientRect();
+    dropdown.style.top  = (rect.bottom + 4) + 'px';
+    dropdown.style.right = (window.innerWidth - rect.right) + 'px';
+  }
 }
 // Close picker when clicking outside
 document.addEventListener('click', e => {
@@ -2677,10 +2713,9 @@ document.addEventListener('click', e => {
 });
 function toggleListCol(key, value) {
   listColumns[key] = value;
-  if (currentProjectId) {
-    const data = loadData();
-    const proj = data.projects.find(p => p.id === currentProjectId);
-    if (proj && currentView === 'list') renderList(proj);
+  if (currentProjectId && currentView === 'list') {
+    const proj = getProjectWithTasks();
+    if (proj) renderList(proj);
   }
 }
 
@@ -2929,12 +2964,10 @@ function copyMemberViewToClipboard() {
 // Copy Gantt to Clipboard
 // ================================================================
 function copyGanttToClipboard() {
-  const data = loadData();
-  const proj = data.projects.find(p => p.id === currentProjectId);
-  if (!proj) return;
+  if (!currentProjectId) return;
 
   // 現在表示中の行を再構築（フィルター・折りたたみ状態を反映）
-  const allRows = buildRows(proj.tasks);
+  const allRows = buildRows(currentProjectTasks);
   function taskHasMatch(task) {
     if (task.assignee === projectMemberFilter) return true;
     if (task.children) return task.children.some(c => taskHasMatch(c));

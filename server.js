@@ -266,19 +266,20 @@ app.post('/api/auth/change-username', authMiddleware, async (req, res) => {
 // データ API
 // ================================================================
 
-// GET /api/data  共有プロジェクトデータ取得（tasks テーブルからツリーを組み立て）
+// GET /api/data  プロジェクトメタデータ + タスク件数を返す（タスクツリーは含まない）
 app.get('/api/data', authMiddleware, async (req, res) => {
   try {
-    const [dataResult, tasksResult] = await Promise.all([
+    const [dataResult, countResult] = await Promise.all([
       pool.query('SELECT data FROM app_data WHERE id = 1'),
-      pool.query('SELECT * FROM tasks ORDER BY project_id, sort_order ASC')
+      pool.query('SELECT project_id, COUNT(*) AS count FROM tasks GROUP BY project_id')
     ]);
-    const meta   = dataResult.rows[0]?.data || { projects: [] };
-    const allTasks = tasksResult.rows;
+    const meta = dataResult.rows[0]?.data || { projects: [] };
+    const taskCounts = {};
+    countResult.rows.forEach(r => { taskCounts[r.project_id] = parseInt(r.count, 10); });
 
     let projects = (meta.projects || []).map(proj => ({
       ...proj,
-      tasks: buildTaskTree(allTasks, proj.id, null)
+      taskCount: taskCounts[proj.id] || 0
     }));
 
     if (req.user.userType === 'partner') {
@@ -287,6 +288,52 @@ app.get('/api/data', authMiddleware, async (req, res) => {
     res.json({ ...meta, projects });
   } catch (e) {
     console.error('[get-data]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// GET /api/projects/:projectId/tasks  プロジェクトのタスクツリーをオンデマンドで取得
+app.get('/api/projects/:projectId/tasks', authMiddleware, async (req, res) => {
+  const { projectId } = req.params;
+  try {
+    const dataResult = await pool.query('SELECT data FROM app_data WHERE id = 1');
+    const meta = dataResult.rows[0]?.data || { projects: [] };
+    const proj = (meta.projects || []).find(p => p.id === projectId);
+    if (!proj) return res.status(404).json({ error: 'プロジェクトが見つかりません' });
+    if (req.user.userType === 'partner' && proj.visibility === 'employee_only') {
+      return res.status(403).json({ error: 'アクセス権限がありません' });
+    }
+    const tasksResult = await pool.query(
+      'SELECT * FROM tasks WHERE project_id = $1 ORDER BY sort_order ASC',
+      [projectId]
+    );
+    res.json({ tasks: buildTaskTree(tasksResult.rows, projectId, null) });
+  } catch (e) {
+    console.error('[get-project-tasks]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// GET /api/overview  Overview専用エンドポイント（全アクティブプロジェクト + タスクツリー）
+app.get('/api/overview', authMiddleware, async (req, res) => {
+  try {
+    const [dataResult, tasksResult] = await Promise.all([
+      pool.query('SELECT data FROM app_data WHERE id = 1'),
+      pool.query('SELECT * FROM tasks ORDER BY project_id, sort_order ASC')
+    ]);
+    const meta = dataResult.rows[0]?.data || { projects: [] };
+    const allTasks = tasksResult.rows;
+
+    let projects = (meta.projects || [])
+      .filter(p => !p.archived)
+      .map(proj => ({ ...proj, tasks: buildTaskTree(allTasks, proj.id, null) }));
+
+    if (req.user.userType === 'partner') {
+      projects = projects.filter(p => p.visibility !== 'employee_only');
+    }
+    res.json({ projects });
+  } catch (e) {
+    console.error('[get-overview]', e);
     res.status(500).json({ error: 'サーバーエラー' });
   }
 });
