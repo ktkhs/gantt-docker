@@ -852,10 +852,11 @@ function countAllTasks(tasks) {
   return n;
 }
 
-// Build flat row list with depth and parentId info
+// Build flat row list with depth and parentId info (sorted by startDate at each level)
 function buildRows(tasks, depth=0, parentId=null) {
   const rows = [];
-  tasks.forEach(task=>{
+  const sorted = [...tasks].sort((a,b) => a.startDate.localeCompare(b.startDate));
+  sorted.forEach(task=>{
     rows.push({ task, depth, parentId });
     if (task.children && task.children.length && !collapsedTasks.has(task.id)) {
       rows.push(...buildRows(task.children, depth+1, task.id));
@@ -1541,7 +1542,7 @@ function renderOverviewPage() {
 
     const projHeader = `
       <div style="display:flex;border-bottom:2px solid ${proj.color}30;background:${proj.color}0D;min-height:46px;align-items:center;cursor:pointer;" onclick="selectProject('${proj.id}')" title="Click to open project">
-        <div style="position:sticky;left:0;z-index:3;background:${proj.color}0D;box-shadow:2px 0 4px rgba(0,0,0,.04);width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
+        <div style="position:sticky;left:0;z-index:7;background:${proj.color}0D;box-shadow:2px 0 4px rgba(0,0,0,.04);width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:10px 14px;display:flex;align-items:center;gap:10px;">
           <div style="width:10px;height:10px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
           <div style="flex:1;min-width:0;">
             <div style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);">${esc(proj.name)}</div>
@@ -1580,7 +1581,7 @@ function renderOverviewPage() {
              onclick="selectProject('${proj.id}')"
              onmouseover="this.style.background='#F0F4FF'" onmouseout="this.style.background=''"
              title="Open project">
-          <div style="position:sticky;left:0;z-index:3;background:white;box-shadow:2px 0 4px rgba(0,0,0,.04);width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:6px 12px 6px 34px;display:flex;align-items:center;gap:8px;">
+          <div style="position:sticky;left:0;z-index:7;background:white;box-shadow:2px 0 4px rgba(0,0,0,.04);width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;padding:6px 12px 6px 34px;display:flex;align-items:center;gap:8px;">
             <div style="width:7px;height:7px;border-radius:50%;background:${task.color};flex-shrink:0;"></div>
             <div style="flex:1;min-width:0;">
               <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(task.name)}</div>
@@ -1738,7 +1739,7 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
     // ---- Member header row ----
     rowsHTML += `
       <div style="display:flex;border-bottom:2px solid ${mColor}30;background:${mColor}0D;min-height:46px;align-items:center;">
-        <div style="position:sticky;left:0;z-index:3;background:${mColor}0D;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:10px 14px;display:flex;align-items:center;gap:10px;">
+        <div style="position:sticky;left:0;z-index:7;background:${mColor}0D;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:10px 14px;display:flex;align-items:center;gap:10px;">
           <div style="width:32px;height:32px;border-radius:50%;background:${mColor};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:white;flex-shrink:0;">${name==='Unassigned'?'?':name.charAt(0)}</div>
           <div style="flex:1;min-width:0;">
             <div style="font-size:14px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</div>
@@ -1773,7 +1774,7 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
              onclick="selectProject('${proj.id}')"
              onmouseover="this.style.background='#F0F4FF'" onmouseout="this.style.background=''"
              title="Open project gantt">
-          <div style="position:sticky;left:0;z-index:3;background:white;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:6px 12px 6px 54px;display:flex;align-items:center;gap:8px;">
+          <div style="position:sticky;left:0;z-index:7;background:white;width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:6px 12px 6px 54px;display:flex;align-items:center;gap:8px;">
             <div style="width:8px;height:8px;border-radius:50%;background:${proj.color};flex-shrink:0;"></div>
             <div style="flex:1;min-width:0;">
               <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(task.name)}</div>
@@ -1952,10 +1953,10 @@ function renderGantt(proj) {
 
     return `
       <div class="gantt-row depth-${depth}" data-row-id="${task.id}" data-task-name="${esc(task.name)}" style="min-height:${depth===0?50:40}px;">
-        <div style="position:sticky;left:0;z-index:3;background:${depth===0?'white':'#FAFBFD'};width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:${depth===0?'8px':'6px'} 8px;display:flex;align-items:center;gap:6px;padding-left:${8+indentPx}px;">
+        <div style="position:sticky;left:0;z-index:7;background:${depth===0?'white':'#FAFBFD'};width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:${depth===0?'8px':'6px'} 8px;display:flex;align-items:center;gap:6px;padding-left:${8+indentPx}px;">
           ${depth===0
             ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="Drag to reorder">⠿</div>`
-            : `<div style="width:18px;flex-shrink:0;"></div>`
+            : `<div class="drag-handle" onmousedown="onChildRowMouseDown(event,'${task.id}')" title="Drag to make top-level" style="opacity:.4;">⠿</div>`
           }
           ${hasChildren
             ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')" title="${isCollapsed?'Expand':'Collapse'}"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>`
@@ -2173,6 +2174,23 @@ function onBarMouseDown(e, taskId, type) {
   }
 }
 
+function onChildRowMouseDown(e, taskId) {
+  if (dragState) return;
+  e.preventDefault(); e.stopPropagation();
+  const allRows = [...document.querySelectorAll('[data-row-id]')];
+  const topLevelRows = allRows.filter(r => currentProjectTasks.some(t => t.id === r.dataset.rowId));
+  if (!topLevelRows.length) return;
+  const rows = topLevelRows.map(r => { const rect = r.getBoundingClientRect(); return { el:r, id:r.dataset.rowId, rect }; });
+  const ghost = document.getElementById('drag-ghost');
+  const taskName = allRows.find(r => r.dataset.rowId === taskId)?.dataset.taskName || '';
+  ghost.innerHTML = '<i class="bi bi-grip-vertical"></i> ' + taskName;
+  ghost.style.display = 'block';
+  ghost.style.top = (e.clientY-18)+'px'; ghost.style.left = (e.clientX+12)+'px';
+  document.body.classList.add('dragging-active');
+  document.body.style.cursor = 'grabbing';
+  dragState = { type:'reparent', taskId, rows, startY:e.clientY, targetIndex:null, dropMode:null, dropTargetId:null };
+}
+
 function onRowMouseDown(e, taskId) {
   if (dragState) return;
   e.preventDefault();
@@ -2188,7 +2206,7 @@ function onRowMouseDown(e, taskId) {
   ghost.style.top=(e.clientY-18)+'px'; ghost.style.left=(e.clientX+12)+'px';
   document.body.classList.add('dragging-active');
   document.body.style.cursor='grabbing';
-  dragState = { type:'reorder', taskId, rows, startY:e.clientY, targetIndex:null };
+  dragState = { type:'reorder', taskId, rows, startY:e.clientY, targetIndex:null, dropMode:null, dropTargetId:null };
 }
 
 document.addEventListener('mousemove', function(e) {
@@ -2209,20 +2227,50 @@ document.addEventListener('mousemove', function(e) {
       dragState.currentDeltaDays = Math.round((newW-dragState.originalWidth)/ganttMeta.COL_W);
       showTooltip(e, `End: ${fmtDateFull(addDays(dragState.originalEndDate,dragState.currentDeltaDays))}`);
     }
-  } else if (type==='reorder') {
+  } else if (type==='reorder'||type==='reparent') {
     const ghost=document.getElementById('drag-ghost');
     ghost.style.top=(e.clientY-18)+'px'; ghost.style.left=(e.clientX+12)+'px';
     const rows=dragState.rows;
-    let ti=rows.length;
-    for(let i=0;i<rows.length;i++) { if(e.clientY<rows[i].midY){ti=i;break;} }
-    dragState.targetIndex=ti;
-    const ind=document.getElementById('drag-indicator'); ind.style.display='block';
-    let ref;
-    if(ti===0) ref=rows[0].rect;
-    else if(ti>=rows.length) { ref=rows[rows.length-1].rect; ind.style.top=(ref.bottom-1)+'px'; ind.style.left=ref.left+'px'; ind.style.width=ref.width+'px'; }
-    if(ti===0) { ind.style.top=(ref.top-2)+'px'; ind.style.left=ref.left+'px'; ind.style.width=ref.width+'px'; }
-    else if(ti<rows.length) { const p=rows[ti-1].rect,c=rows[ti].rect; ind.style.top=((p.bottom+c.top)/2-1)+'px'; ind.style.left=p.left+'px'; ind.style.width=p.width+'px'; }
-    rows.forEach(r=>{ r.el.style.opacity=r.id===dragState.taskId?'.35':'1'; });
+    const ind=document.getElementById('drag-indicator');
+    rows.forEach(r=>{ r.el.style.opacity=r.id===dragState.taskId?'.35':'1'; r.el.style.outline=''; });
+
+    // どの行の上にいるか判定
+    let overIdx=-1;
+    for(let i=0;i<rows.length;i++){
+      if(e.clientY>=rows[i].rect.top&&e.clientY<=rows[i].rect.bottom){overIdx=i;break;}
+    }
+
+    if(overIdx!==-1 && rows[overIdx].id!==dragState.taskId){
+      const row=rows[overIdx];
+      const h=row.rect.bottom-row.rect.top;
+      const relY=e.clientY-row.rect.top;
+      const zone=relY<h*0.3?'top':relY>h*0.7?'bottom':'middle';
+      if(zone==='middle'){
+        // 子チケット化モード
+        dragState.dropMode='child'; dragState.dropTargetId=row.id; dragState.targetIndex=null;
+        ind.style.display='none';
+        row.el.style.outline='2px solid var(--primary)'; row.el.style.outlineOffset='-2px';
+      } else {
+        // 並べ替えモード
+        dragState.dropMode='reorder'; dragState.dropTargetId=null;
+        const ti=zone==='top'?overIdx:overIdx+1;
+        dragState.targetIndex=ti;
+        ind.style.display='block';
+        if(ti===0){ind.style.top=(rows[0].rect.top-2)+'px';ind.style.left=rows[0].rect.left+'px';ind.style.width=rows[0].rect.width+'px';}
+        else if(ti>=rows.length){const rf=rows[rows.length-1].rect;ind.style.top=(rf.bottom-1)+'px';ind.style.left=rf.left+'px';ind.style.width=rf.width+'px';}
+        else{const p=rows[ti-1].rect,c=rows[ti].rect;ind.style.top=((p.bottom+c.top)/2-1)+'px';ind.style.left=p.left+'px';ind.style.width=p.width+'px';}
+      }
+    } else {
+      // 行の外（最上部・最下部）
+      dragState.dropMode='reorder'; dragState.dropTargetId=null;
+      let ti=rows.length;
+      for(let i=0;i<rows.length;i++){if(e.clientY<rows[i].rect.top+rows[i].rect.height/2){ti=i;break;}}
+      dragState.targetIndex=ti;
+      ind.style.display='block';
+      if(ti===0){ind.style.top=(rows[0].rect.top-2)+'px';ind.style.left=rows[0].rect.left+'px';ind.style.width=rows[0].rect.width+'px';}
+      else if(ti>=rows.length){const rf=rows[rows.length-1].rect;ind.style.top=(rf.bottom-1)+'px';ind.style.left=rf.left+'px';ind.style.width=rf.width+'px';}
+      else{const p=rows[ti-1].rect,c=rows[ti].rect;ind.style.top=((p.bottom+c.top)/2-1)+'px';ind.style.left=p.left+'px';ind.style.width=p.width+'px';}
+    }
   }
 });
 
@@ -2255,17 +2303,45 @@ document.addEventListener('mouseup', function(e) {
       }
     }
     renderMain();
+  } else if (type==='reparent') {
+    document.getElementById('drag-ghost').style.display='none';
+    document.getElementById('drag-indicator').style.display='none';
+    dragState.rows.forEach(r=>{ r.el.style.opacity=''; r.el.style.outline=''; });
+    if(dragState.dropMode==='child' && dragState.dropTargetId){
+      // 別の親タスクの子に変更
+      fetch(`/api/tasks/${dragState.taskId}/parent`,{
+        method:'PUT',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+        body:JSON.stringify({parentId:parseInt(dragState.dropTargetId,10)})
+      }).then(()=>refreshCurrentProjectTasks().then(()=>renderMain()))
+        .catch(e=>console.warn('[reparent-child]',e));
+    } else if(dragState.dropMode==='reorder'){
+      // トップレベルに昇格（parentId: null）
+      fetch(`/api/tasks/${dragState.taskId}/parent`,{
+        method:'PUT',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+        body:JSON.stringify({parentId:null})
+      }).then(()=>refreshCurrentProjectTasks().then(()=>renderMain()))
+        .catch(e=>console.warn('[reparent-toplevel]',e));
+    }
   } else if (type==='reorder') {
     document.getElementById('drag-ghost').style.display='none';
     document.getElementById('drag-indicator').style.display='none';
-    dragState.rows.forEach(r=>r.el.style.opacity='');
-    if(dragState.targetIndex!==null){
+    dragState.rows.forEach(r=>{ r.el.style.opacity=''; r.el.style.outline=''; });
+    if(dragState.dropMode==='child' && dragState.dropTargetId){
+      // 子チケット化
+      fetch(`/api/tasks/${dragState.taskId}/parent`,{
+        method:'PUT',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+        body:JSON.stringify({parentId:parseInt(dragState.dropTargetId,10)})
+      }).then(()=>refreshCurrentProjectTasks().then(()=>renderMain()))
+        .catch(e=>console.warn('[reparent]',e));
+    } else if(dragState.dropMode==='reorder' && dragState.targetIndex!==null){
       const fi=currentProjectTasks.findIndex(t=>t.id===dragState.taskId);
       if(fi!==-1){
         const[t]=currentProjectTasks.splice(fi,1);
         let ti=dragState.targetIndex; if(fi<ti)ti--;
         currentProjectTasks.splice(ti,0,t);
-        // DB の sort_order を更新
         const orderedIds=currentProjectTasks.map(t=>t.id);
         fetch(`/api/projects/${currentProjectId}/tasks/reorder`,{
           method:'PUT',
