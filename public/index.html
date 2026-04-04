@@ -558,7 +558,7 @@ let dragState  = null;
 let showOverview          = false;         // 全体概要モード
 let overviewSubView       = 'project';    // 'project' | 'member'
 let overviewMemberFilter  = null;         // null = 全員, string = 特定メンバー名
-let overviewTodayFilter   = true;         // true = 今日のタスクのみ表示
+let overviewDurationFilter = 'today';      // 'all' | 'today' | 'week'
 let currentProjectTasks   = [];           // 選択中プロジェクトのタスクツリー
 let overviewData          = null;         // Overview専用データ（/api/overview から取得）
 let projectMemberFilter   = null;          // プロジェクト内担当者フィルター
@@ -748,9 +748,26 @@ function setMemberFilter(name) {
   overviewMemberFilter = name;
   renderOverviewPage();
 }
-function toggleTodayFilter() {
-  overviewTodayFilter = !overviewTodayFilter;
+function setDurationFilter(val) {
+  overviewDurationFilter = val;
   renderOverviewPage();
+}
+function getWeekRange() {
+  const d = new Date(todayStr + 'T00:00:00');
+  const day = d.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const mon = new Date(d); mon.setDate(d.getDate() + diffToMon);
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+  return { weekStart: toDateStr(mon), weekEnd: toDateStr(sun) };
+}
+function applyDurationFilter(tasks, keyFn) {
+  if (overviewDurationFilter === 'today') {
+    return tasks.filter(t => { const task = keyFn ? keyFn(t) : t; return task.startDate <= todayStr && task.endDate >= todayStr; });
+  } else if (overviewDurationFilter === 'week') {
+    const { weekStart, weekEnd } = getWeekRange();
+    return tasks.filter(t => { const task = keyFn ? keyFn(t) : t; return task.startDate <= weekEnd && task.endDate >= weekStart; });
+  }
+  return tasks;
 }
 function setProjectMemberFilter(name) {
   projectMemberFilter = name || null;
@@ -1213,7 +1230,6 @@ function renderSidebar() {
         <span class="project-name">${esc(p.name)}</span>
         ${p.visibility==='employee_only' ? `<i class="bi bi-lock-fill" style="font-size:10px;color:#9CA3AF;" title="Employees Only"></i>` : ''}
         ${p.memo ? `<i class="bi bi-sticky-fill memo-icon" title="${esc(p.memo)}"></i>` : ''}
-        <span class="project-count">${p.taskCount || 0}</span>
         <div class="project-actions" onclick="event.stopPropagation()">
           <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openProjectModal('${p.id}')" title="Edit"><i class="bi bi-pencil-fill"></i></button>
           <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="archiveProject('${p.id}')" title="Archive"><i class="bi bi-archive-fill"></i></button>
@@ -1537,9 +1553,7 @@ function renderOverviewPage() {
 
     // ---- Individual task rows ----
     const allProjTasks = filteredTasks ? filteredTasks : flattenAll(proj.tasks);
-    const tasks = overviewTodayFilter
-      ? allProjTasks.filter(task => task.startDate <= todayStr && task.endDate >= todayStr)
-      : allProjTasks;
+    const tasks = applyDurationFilter(allProjTasks);
     if (!tasks.length) return '';
     const taskRowsHTML = tasks.map(task => {
       const startOff = diffDays(globalMin, task.startDate);
@@ -1605,9 +1619,11 @@ function renderOverviewPage() {
         <span style="color:#EF4444;">│ Red line = today</span>
         <span>Click any row to open project</span>
         <span style="margin-left:auto;">
-          <button onclick="toggleTodayFilter()" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1.5px solid ${overviewTodayFilter?'var(--primary)':'var(--border)'};background:${overviewTodayFilter?'var(--primary-light)':'white'};color:${overviewTodayFilter?'var(--primary)':'var(--text-secondary)'};cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
-            <i class="bi bi-calendar-check"></i> Today Only: ${overviewTodayFilter?'ON':'OFF'}
-          </button>
+          <select onchange="setDurationFilter(this.value)" style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px;border:1.5px solid var(--primary);background:var(--primary-light);color:var(--primary);cursor:pointer;">
+            <option value="all" ${overviewDurationFilter==='all'?'selected':''}>All</option>
+            <option value="today" ${overviewDurationFilter==='today'?'selected':''}>Today</option>
+            <option value="week" ${overviewDurationFilter==='week'?'selected':''}>This Week</option>
+          </select>
         </span>
       </div>
       <!-- Month header -->
@@ -1710,9 +1726,7 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
   let rowsHTML = '';
   memberNames.forEach(name => {
     const allTasks = memberMap[name]; // [{task, proj}]
-    const tasks = overviewTodayFilter
-      ? allTasks.filter(({task}) => task.startDate <= todayStr && task.endDate >= todayStr)
-      : allTasks;
+    const tasks = applyDurationFilter(allTasks, ({task}) => task);
     if (!tasks.length) return;
     const mColor = name==='Unassigned' ? '#9CA3AF' : avatarColor(name);
     const mAvg   = Math.round(tasks.reduce((s,{task})=>s+task.progress,0)/tasks.length);
@@ -1797,9 +1811,11 @@ function renderMemberView(area, projects, totalProjects, totalTasks, tabsHTML, f
           <button onclick="copyMemberViewToClipboard()" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1.5px solid var(--border);background:white;color:var(--text-secondary);cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
             <i class="bi bi-clipboard"></i> Copy
           </button>
-          <button onclick="toggleTodayFilter()" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1.5px solid ${overviewTodayFilter?'var(--primary)':'var(--border)'};background:${overviewTodayFilter?'var(--primary-light)':'white'};color:${overviewTodayFilter?'var(--primary)':'var(--text-secondary)'};cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
-            <i class="bi bi-calendar-check"></i> Today Only: ${overviewTodayFilter?'ON':'OFF'}
-          </button>
+          <select onchange="setDurationFilter(this.value)" style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px;border:1.5px solid var(--primary);background:var(--primary-light);color:var(--primary);cursor:pointer;">
+            <option value="all" ${overviewDurationFilter==='all'?'selected':''}>All</option>
+            <option value="today" ${overviewDurationFilter==='today'?'selected':''}>Today</option>
+            <option value="week" ${overviewDurationFilter==='week'?'selected':''}>This Week</option>
+          </select>
         </span>
       </div>
       <!-- Month header -->
@@ -2184,12 +2200,12 @@ document.addEventListener('mousemove', function(e) {
     if (type==='move') {
       dragState.barEl.style.left = (dragState.originalLeftPx+days*ganttMeta.COL_W)+'px';
       dragState.currentDaysDelta = days;
-      showTooltip(e, `<i class="bi bi-calendar-event"></i> ${fmtDateFull(addDays(dragState.originalStartDate,days))} → ${fmtDateFull(addDays(dragState.originalEndDate,days))}`);
+      showTooltip(e, `${fmtDateFull(addDays(dragState.originalStartDate,days))} → ${fmtDateFull(addDays(dragState.originalEndDate,days))}`);
     } else {
       const newW = Math.max(ganttMeta.COL_W, dragState.originalWidth+days*ganttMeta.COL_W);
       dragState.barEl.style.width = newW+'px';
       dragState.currentDeltaDays = Math.round((newW-dragState.originalWidth)/ganttMeta.COL_W);
-      showTooltip(e, `<i class="bi bi-arrow-right-short"></i> End: ${fmtDateFull(addDays(dragState.originalEndDate,dragState.currentDeltaDays))}`);
+      showTooltip(e, `End: ${fmtDateFull(addDays(dragState.originalEndDate,dragState.currentDeltaDays))}`);
     }
   } else if (type==='reorder') {
     const ghost=document.getElementById('drag-ghost');
@@ -2213,11 +2229,29 @@ document.addEventListener('mouseup', function(e) {
   const { type } = dragState;
   if (type==='move'&&dragState.currentDaysDelta!==0) {
     const task=findTask(currentProjectTasks,dragState.taskId);
-    if(task){task.startDate=addDays(dragState.originalStartDate,dragState.currentDaysDelta);task.endDate=addDays(dragState.originalEndDate,dragState.currentDaysDelta);}
+    if(task){
+      task.startDate=addDays(dragState.originalStartDate,dragState.currentDaysDelta);
+      task.endDate=addDays(dragState.originalEndDate,dragState.currentDaysDelta);
+      fetch(`/api/tasks/${task.id}`,{
+        method:'PUT',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+        body:JSON.stringify({name:task.name,assignee:task.assignee||'',startDate:task.startDate,endDate:task.endDate,progress:task.progress,color:task.color,memo:task.memo||''})
+      }).catch(err=>console.warn('[drag move]',err));
+    }
     renderMain();
   } else if (type==='resize'&&dragState.currentDeltaDays!==0) {
     const task=findTask(currentProjectTasks,dragState.taskId);
-    if(task){const ne=addDays(dragState.originalEndDate,dragState.currentDeltaDays);if(ne>=task.startDate){task.endDate=ne;}}
+    if(task){
+      const ne=addDays(dragState.originalEndDate,dragState.currentDeltaDays);
+      if(ne>=task.startDate){
+        task.endDate=ne;
+        fetch(`/api/tasks/${task.id}`,{
+          method:'PUT',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+          body:JSON.stringify({name:task.name,assignee:task.assignee||'',startDate:task.startDate,endDate:task.endDate,progress:task.progress,color:task.color,memo:task.memo||''})
+        }).catch(err=>console.warn('[drag resize]',err));
+      }
+    }
     renderMain();
   } else if (type==='reorder') {
     document.getElementById('drag-ghost').style.display='none';
@@ -2288,7 +2322,8 @@ function avatarColor(name){const c=['#4F46E5','#7C3AED','#DB2777','#DC2626','#D9
 // ================================================================
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeTaskModal();closeProjectModal();}
-  if(e.key==='Enter'&&document.getElementById('project-modal').style.display==='flex')saveProject();
+  if(e.key==='Enter'&&e.shiftKey&&document.getElementById('project-modal').style.display==='flex'){e.preventDefault();saveProject();}
+  if(e.key==='Enter'&&!e.shiftKey&&document.getElementById('project-modal').style.display==='flex'&&document.activeElement.tagName!=='TEXTAREA'){e.preventDefault();saveProject();}
   if(e.key==='Enter'&&e.shiftKey&&document.getElementById('task-modal').style.display==='flex'){e.preventDefault();saveTask();}
 });
 // ページロード時に保存済みセッションがあれば自動復元
@@ -2939,9 +2974,7 @@ function copyMemberViewToClipboard() {
   const lines = [];
   memberNames.forEach(name => {
     const allTasks = memberMap[name];
-    const tasks = overviewTodayFilter
-      ? allTasks.filter(({task}) => task.startDate <= todayStr && task.endDate >= todayStr)
-      : allTasks;
+    const tasks = applyDurationFilter(allTasks, ({task}) => task);
     if (!tasks.length) return;
 
     lines.push(name);
