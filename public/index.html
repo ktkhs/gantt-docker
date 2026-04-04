@@ -390,6 +390,7 @@
 <div id="drag-ghost">⠿ Task</div>
 <div id="drag-indicator"></div>
 <div id="drag-tooltip"></div>
+<div id="task-name-tooltip" style="display:none;position:fixed;z-index:9999;background:#1F2937;color:#fff;font-size:12px;padding:8px 12px;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.25);pointer-events:none;max-width:280px;line-height:1.6;white-space:pre-wrap;word-break:break-word;"></div>
 
 <!-- ================================================================
      CSV Import Modal
@@ -753,7 +754,8 @@ function setDurationFilter(val) {
   renderOverviewPage();
 }
 function getWeekRange() {
-  const d = new Date(todayStr + 'T00:00:00');
+  const today = toDateStr(new Date());
+  const d = new Date(today + 'T00:00:00');
   const day = d.getDay();
   const diffToMon = day === 0 ? -6 : 1 - day;
   const mon = new Date(d); mon.setDate(d.getDate() + diffToMon);
@@ -761,8 +763,9 @@ function getWeekRange() {
   return { weekStart: toDateStr(mon), weekEnd: toDateStr(sun) };
 }
 function applyDurationFilter(tasks, keyFn) {
+  const today = toDateStr(new Date());
   if (overviewDurationFilter === 'today') {
-    return tasks.filter(t => { const task = keyFn ? keyFn(t) : t; return task.startDate <= todayStr && task.endDate >= todayStr; });
+    return tasks.filter(t => { const task = keyFn ? keyFn(t) : t; return task.startDate <= today && task.endDate >= today; });
   } else if (overviewDurationFilter === 'week') {
     const { weekStart, weekEnd } = getWeekRange();
     return tasks.filter(t => { const task = keyFn ? keyFn(t) : t; return task.startDate <= weekEnd && task.endDate >= weekStart; });
@@ -1284,13 +1287,12 @@ function renderMain() {
 
   area.innerHTML = `
     <div class="page-header">
-      <div>
+      <div style="flex:1;min-width:0;">
         <div class="page-title" style="display:flex;align-items:center;gap:10px;">
           <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${proj.color}"></span>
           ${esc(proj.name)}
           ${proj.visibility==='employee_only' ? `<span style="background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;"><i class="bi bi-lock-fill"></i> Employees Only</span>` : ''}
         </div>
-        ${proj.memo ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:2px;margin-bottom:2px;white-space:pre-wrap;line-height:1.5;">${esc(proj.memo)}</div>` : ''}
         <div class="page-subtitle">${allTasks} tasks (incl. ${allTasks-proj.tasks.length} subtasks) · Progress ${avgProg}%
           <button class="summary-toggle-btn" onclick="toggleSummaryCards()" title="Show/hide stats">
             <i id="summary-toggle-icon" class="bi bi-chevron-${summaryCardsOpen?'up':'down'}"></i> Stats
@@ -1308,6 +1310,7 @@ function renderMain() {
         <button class="btn btn-primary" onclick="openTaskModal()"><i class="bi bi-plus-lg"></i> Add Task</button>
       </div>
     </div>
+    ${proj.memo ? `<div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;white-space:pre-wrap;line-height:1.6;word-break:break-word;">${linkify(proj.memo)}</div>` : ''}
     <div id="summary-cards" class="summary-cards${summaryCardsOpen?'':' collapsed'}">
       <div class="summary-card">
         <div class="summary-card-label">Total Tasks</div>
@@ -1958,9 +1961,8 @@ function renderGantt(proj) {
             ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')" title="${isCollapsed?'Expand':'Collapse'}"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>`
             : `<div style="width:18px;flex-shrink:0;"></div>`
           }
-          ${task.assignee ? `<div class="avatar" style="background:${aColor};width:${depth===0?22:18}px;height:${depth===0?22:18}px;font-size:${depth===0?10:9}px;">${initials}</div>` : `<div style="width:${depth===0?22:18}px;flex-shrink:0;"></div>`}
           <div style="flex:1;min-width:0;">
-            <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};"><span style="font-size:10px;font-weight:600;color:#9CA3AF;background:#F3F4F6;padding:1px 5px;border-radius:4px;margin-right:4px;">#${task.id}</span>${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</div>
+            <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};" onmouseenter="showTaskNameTooltip(event,'${task.id}')" onmousemove="positionTaskNameTooltip(event)" onmouseleave="hideTaskNameTooltip()"><span style="font-size:10px;font-weight:600;color:#9CA3AF;background:#F3F4F6;padding:1px 5px;border-radius:4px;margin-right:4px;">#${task.id}</span>${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</div>
             <div style="display:flex;align-items:center;gap:6px;margin-top:1px;">
               ${task.assignee?`<span style="font-size:10px;color:#9CA3AF;">${esc(task.assignee)}</span>`:''}
               <span style="font-size:10px;color:#B0B4BE;">${fmtDate(task.startDate)}–${fmtDate(task.endDate)}</span>
@@ -2281,6 +2283,26 @@ document.addEventListener('mouseup', function(e) {
 
 function showTooltip(e,text){const t=document.getElementById('drag-tooltip');t.style.display='block';t.style.left=(e.clientX+14)+'px';t.style.top=(e.clientY-38)+'px';t.textContent=text;}
 function hideTooltip(){document.getElementById('drag-tooltip').style.display='none';}
+function showTaskNameTooltip(e,taskId){
+  const task=findTask(currentProjectTasks,taskId);
+  if(!task)return;
+  const lines=[task.name];
+  if(task.assignee)lines.push('担当: '+task.assignee);
+  lines.push(fmtDate(task.startDate)+' – '+fmtDate(task.endDate));
+  lines.push('進捗: '+task.progress+'%');
+  if(task.memo)lines.push('\n'+task.memo);
+  const el=document.getElementById('task-name-tooltip');
+  el.textContent=lines.join('\n');
+  el.style.display='block';
+  positionTaskNameTooltip(e);
+}
+function positionTaskNameTooltip(e){
+  const el=document.getElementById('task-name-tooltip');
+  if(el.style.display==='none')return;
+  el.style.left=Math.min(e.clientX+14,window.innerWidth-300)+'px';
+  el.style.top=(e.clientY-10)+'px';
+}
+function hideTaskNameTooltip(){document.getElementById('task-name-tooltip').style.display='none';}
 
 // ================================================================
 // Color Picker
@@ -2313,6 +2335,7 @@ function fmtDateFull(s){if(!s)return'';const d=new Date(s+'T00:00:00');const mon
 // Misc
 // ================================================================
 function esc(s){if(!s)return'';return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function linkify(text){if(!text)return'';const urlRe=/(https?:\/\/[^\s]+)/g;return text.split(urlRe).map((part,i)=>{if(i%2===1){const u=esc(part);return`<a href="${u}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:underline;">${u}</a>`;}return esc(part);}).join('');}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function now(){return new Date().toISOString();}
 function avatarColor(name){const c=['#4F46E5','#7C3AED','#DB2777','#DC2626','#D97706','#059669','#0284C7','#0891B2'];if(!name)return'#9CA3AF';let h=0;for(let i=0;i<name.length;i++)h=name.charCodeAt(i)+h*31;return c[Math.abs(h)%c.length];}
@@ -2486,6 +2509,14 @@ async function tryAutoLogin() {
 // ================================================================
 // CSV Import
 // ================================================================
+function normalizeCsvDate(s) {
+  if (!s) return '';
+  // YYYY-MM-DD / YYYY-M-D / YYYY/MM/DD / YYYY/M/D
+  const m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  if (!m) return '';
+  const y = m[1], mo = m[2].padStart(2,'0'), d = m[3].padStart(2,'0');
+  return `${y}-${mo}-${d}`;
+}
 let csvParsedTasks = []; // 解析済みタスク一時保存
 
 function openCsvImportModal() {
@@ -2560,17 +2591,19 @@ function parseCsvFile(input) {
         const parentNo= parentNoIdx >= 0 ? (cols[parentNoIdx] || '').trim() : '';
         const name    = (cols[nameIdx] || '').trim();
         const assignee= assigneeIdx >= 0 ? (cols[assigneeIdx] || '').trim() : '';
-        const startDate = startIdx >= 0 ? (cols[startIdx] || '').trim() : today;
-        const endDate   = endIdx   >= 0 ? (cols[endIdx]   || '').trim() : week;
+        const startDate = normalizeCsvDate(startIdx >= 0 ? (cols[startIdx] || '').trim() : today) || today;
+        const endDate   = normalizeCsvDate(endIdx   >= 0 ? (cols[endIdx]   || '').trim() : week)  || week;
         const progressRaw = progressIdx >= 0 ? parseInt(cols[progressIdx] || '0', 10) : 0;
         const progress = [0,25,50,75,100].includes(progressRaw) ? progressRaw : 0;
         const memo    = memoIdx >= 0 ? (cols[memoIdx] || '').trim() : '';
 
+        const rawStart = startIdx >= 0 ? (cols[startIdx] || '').trim() : '';
+        const rawEnd   = endIdx   >= 0 ? (cols[endIdx]   || '').trim() : '';
         let errors = [];
         if (noVal) errors.push('"no" must be blank (auto-assigned)');
         if (!name) errors.push('name required');
-        if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) errors.push('invalid startDate');
-        if (endDate   && !/^\d{4}-\d{2}-\d{2}$/.test(endDate))   errors.push('invalid endDate');
+        if (rawStart && !normalizeCsvDate(rawStart)) errors.push('invalid startDate');
+        if (rawEnd   && !normalizeCsvDate(rawEnd))   errors.push('invalid endDate');
         if (parentNo && !/^\d+$/.test(parentNo)) errors.push('parentNo must be a number');
         const hasError = errors.length > 0;
         if (!hasError) {
