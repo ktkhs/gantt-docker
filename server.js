@@ -361,6 +361,94 @@ app.put('/api/data', authMiddleware, async (req, res) => {
   }
 });
 
+// POST /api/projects  プロジェクト作成（対象プロジェクトのみ追記）
+app.post('/api/projects', authMiddleware, async (req, res) => {
+  const { id, name, color, memo, visibility, createdAt } = req.body;
+  if (!id || !name) return res.status(400).json({ error: '不正なデータ形式です' });
+
+  const newProj = {
+    id,
+    name,
+    color: color || '#6366F1',
+    memo: memo || '',
+    visibility: visibility || 'all',
+    createdAt: createdAt || new Date().toISOString()
+  };
+
+  try {
+    await pool.query(
+      `UPDATE app_data SET data = jsonb_set(data, '{projects}', (data->'projects') || $1::jsonb) WHERE id = 1`,
+      [JSON.stringify(newProj)]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[post-project]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// PUT /api/projects/:id  プロジェクト更新（対象プロジェクトのみ変更）
+app.put('/api/projects/:id', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { name, color, memo, visibility, archived } = req.body;
+
+  const updates = {};
+  if (name      !== undefined) updates.name       = name;
+  if (color     !== undefined) updates.color      = color;
+  if (memo      !== undefined) updates.memo       = memo;
+  if (visibility !== undefined) updates.visibility = visibility;
+  if (archived  !== undefined) updates.archived   = archived;
+
+  try {
+    await pool.query(
+      `UPDATE app_data
+       SET data = jsonb_set(
+         data,
+         '{projects}',
+         (SELECT jsonb_agg(
+           CASE WHEN p->>'id' = $1
+             THEN p || $2::jsonb
+             ELSE p
+           END
+         ) FROM jsonb_array_elements(data->'projects') p)
+       )
+       WHERE id = 1`,
+      [id, JSON.stringify(updates)]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[put-project]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
+// DELETE /api/projects/:id  プロジェクト削除（対象プロジェクトのみ除去）
+app.delete('/api/projects/:id', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  try {
+    await pool.query(
+      `UPDATE app_data
+       SET data = jsonb_set(
+         data,
+         '{projects}',
+         COALESCE(
+           (SELECT jsonb_agg(p)
+            FROM jsonb_array_elements(data->'projects') p
+            WHERE p->>'id' != $1),
+           '[]'::jsonb
+         )
+       )
+       WHERE id = 1`,
+      [id]
+    );
+    await pool.query('DELETE FROM tasks WHERE project_id = $1', [id]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[delete-project]', e);
+    res.status(500).json({ error: 'サーバーエラー' });
+  }
+});
+
 // ================================================================
 // 一般ユーザー向け API
 // ================================================================

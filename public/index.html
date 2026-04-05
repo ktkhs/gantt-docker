@@ -572,59 +572,10 @@ const collapsedTasks = new Set();  // IDs of collapsed parent tasks
 // Storage (API + メモリキャッシュ)
 // ================================================================
 let authToken = null;
-let appData   = { projects: [] };
-// Track project deletions so merge doesn't re-add them from another user's sync
-const deletedProjectIds = new Set();
+let appData = { projects: [] };
 
 function loadData() {
   return appData;
-}
-function saveData(d) {
-  appData = d;
-  syncToServer(d);
-}
-async function syncToServer(d) {
-  if (!authToken) return;
-  try {
-    // タスクは tasks テーブルで管理されるため、プロジェクトメタデータのみを同期する
-    // サーバーから最新プロジェクト一覧を取得してマージ
-    const serverRes = await fetch('/api/data', {
-      headers: { 'Authorization': 'Bearer ' + authToken }
-    });
-    if (!serverRes.ok) throw new Error('Fetch failed: ' + serverRes.status);
-    const serverData = await serverRes.json();
-
-    const localProjMap  = new Map((d.projects || []).map(p => [p.id, p]));
-    const serverProjMap = new Map((serverData.projects || []).map(p => [p.id, p]));
-
-    // ローカルのプロジェクトを基準に、tasks は常にサーバー（DB）から取得した値を使う
-    const mergedProjects = (d.projects || []).map(localProj => ({
-      ...localProj,
-      tasks: serverProjMap.get(localProj.id)?.tasks || localProj.tasks || []
-    }));
-
-    // 他ユーザーが追加したプロジェクトをマージ
-    for (const [id, proj] of serverProjMap) {
-      if (!localProjMap.has(id) && !deletedProjectIds.has(id)) {
-        mergedProjects.push(proj);
-      }
-    }
-
-    const mergedData = { ...d, projects: mergedProjects };
-
-    if (mergedProjects.length !== (d.projects || []).length) {
-      appData = mergedData;
-      renderAll();
-    }
-
-    await fetch('/api/data', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
-      body: JSON.stringify(mergedData)
-    });
-  } catch (e) {
-    console.warn('[sync] Failed to save to server', e);
-  }
 }
 
 // ================================================================
@@ -883,46 +834,93 @@ function openProjectModal(id=null) {
   setTimeout(()=>document.getElementById('project-name-input').focus(), 80);
 }
 function closeProjectModal() { document.getElementById('project-modal').style.display='none'; editingProjectId=null; }
-function saveProject() {
+async function saveProject() {
   const name = document.getElementById('project-name-input').value.trim();
   if (!name) { shake(document.getElementById('project-name-input')); return; }
   const memo = document.getElementById('project-memo-input').value.trim();
   const visibility = document.querySelector('input[name="proj-visibility"]:checked')?.value || 'all';
-  const data = loadData();
+
+  closeProjectModal();
+
   if (editingProjectId) {
-    const p = data.projects.find(p=>p.id===editingProjectId);
-    if (p) { p.name=name; p.color=selectedProjectColor; p.memo=memo; p.visibility=visibility; }
+    // ローカル state を先に更新してUIをすぐ反映
+    const data = loadData();
+    const p = data.projects.find(p => p.id === editingProjectId);
+    if (p) { p.name = name; p.color = selectedProjectColor; p.memo = memo; p.visibility = visibility; }
+    appData = data;
+    renderAll();
+    // サーバーは対象プロジェクトのみ更新（他ユーザーの変更を上書きしない）
+    try {
+      await fetch(`/api/projects/${editingProjectId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
+        body: JSON.stringify({ name, color: selectedProjectColor, memo, visibility })
+      });
+    } catch (e) { console.warn('[saveProject] update failed', e); }
   } else {
-    const np = { id:uid(), name, color:selectedProjectColor, memo, visibility, tasks:[], createdAt:now() };
+    const newId = uid();
+    const np = { id: newId, name, color: selectedProjectColor, memo, visibility, tasks: [], createdAt: now() };
+    // ローカル state を先に更新してUIをすぐ反映
+    const data = loadData();
     data.projects.push(np);
-    currentProjectId = np.id;
+    appData = data;
+    currentProjectId = newId;
+    renderAll();
+    // サーバーへ追記（JSONB 配列末尾に追加するだけ。他ユーザーの変更を上書きしない）
+    try {
+      await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
+        body: JSON.stringify(np)
+      });
+    } catch (e) { console.warn('[saveProject] create failed', e); }
   }
-  saveData(data); closeProjectModal(); renderAll();
 }
-function deleteProject(id) {
+async function deleteProject(id) {
   if (!confirm('Are you sure you want to delete this project? This action cannot be undone. All tasks will be deleted.')) return;
-  deletedProjectIds.add(id);
+  // ローカル state を先に更新してUIをすぐ反映
   const data = loadData();
-  data.projects = data.projects.filter(p=>p.id!==id);
-  saveData(data);
-  if (currentProjectId===id) currentProjectId=null;
+  data.projects = data.projects.filter(p => p.id !== id);
+  appData = data;
+  if (currentProjectId === id) currentProjectId = null;
   renderAll();
+  // サーバーは対象プロジェクトのみ除去（他ユーザーの変更を上書きしない）
+  try {
+    await fetch(`/api/projects/${id}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': 'Bearer ' + authToken }
+    });
+  } catch (e) { console.warn('[deleteProject] failed', e); }
 }
-function archiveProject(id) {
+async function archiveProject(id) {
   if (!confirm('Archive this project? You can restore it later from the sidebar.')) return;
   const data = loadData();
-  const proj = data.projects.find(p=>p.id===id);
+  const proj = data.projects.find(p => p.id === id);
   if (proj) proj.archived = true;
-  saveData(data);
-  if (currentProjectId===id) currentProjectId=null;
+  appData = data;
+  if (currentProjectId === id) currentProjectId = null;
   renderAll();
+  try {
+    await fetch(`/api/projects/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
+      body: JSON.stringify({ archived: true })
+    });
+  } catch (e) { console.warn('[archiveProject] failed', e); }
 }
-function restoreProject(id) {
+async function restoreProject(id) {
   const data = loadData();
-  const proj = data.projects.find(p=>p.id===id);
+  const proj = data.projects.find(p => p.id === id);
   if (proj) proj.archived = false;
-  saveData(data);
+  appData = data;
   renderAll();
+  try {
+    await fetch(`/api/projects/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
+      body: JSON.stringify({ archived: false })
+    });
+  } catch (e) { console.warn('[restoreProject] failed', e); }
 }
 async function duplicateProject(id) {
   const data = loadData();
@@ -940,7 +938,13 @@ async function duplicateProject(id) {
   const newProjId = 'proj_' + Date.now();
   const copy = { ...src, id: newProjId, name: src.name + ' (Copy)', archived: false };
   data.projects.push(copy);
-  saveData(data);
+  appData = data;
+  // サーバーへ追記（対象プロジェクトのみ。他ユーザーの変更を上書きしない）
+  await fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify(copy)
+  });
   currentProjectId = newProjId;
   if (showOverview) { showOverview = false; document.getElementById('overview-btn').classList.remove('active'); }
 
