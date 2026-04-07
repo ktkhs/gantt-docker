@@ -32,7 +32,7 @@
     .login-switch a:hover { text-decoration:underline; }
 
     /* App */
-    #app { display:none; flex-direction:column; min-height:100vh; }
+    #app { display:none; flex-direction:column; height:100vh; overflow:hidden; }
     header { background:white; border-bottom:1px solid var(--border); padding:0 24px; height:58px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:200; box-shadow:0 1px 4px rgba(0,0,0,.06); }
     .logo { font-size:18px; font-weight:800; background:linear-gradient(135deg,#1877F2 0%,#1565C0 100%); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
     .user-chip { display:flex; align-items:center; gap:7px; padding:6px 14px; background:var(--primary-light); border-radius:20px; position:relative; cursor:pointer; user-select:none; }
@@ -44,7 +44,8 @@
     .user-chip-menu-item i { font-size:14px; width:16px; text-align:center; }
     .main-layout { display:flex; flex:1; overflow:hidden; }
 
-    aside { width:250px; min-width:150px; max-width:480px; background:white; border-right:1px solid var(--border); padding:20px 14px; overflow-y:auto; flex-shrink:0; height:calc(100vh - 58px); position:sticky; top:58px; }
+    aside { width:250px; min-width:150px; max-width:480px; background:white; border-right:1px solid var(--border); padding:20px 14px; overflow-y:auto; flex-shrink:0; height:100%; }
+    #main-area { flex:1; min-width:0; overflow-y:auto; }
     .sidebar-resize-handle { width:5px; cursor:col-resize; background:transparent; flex-shrink:0; position:relative; z-index:10; transition:background .15s; }
     .sidebar-resize-handle:hover, .sidebar-resize-handle.dragging { background:var(--primary); opacity:.35; }
     .sidebar-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; padding:0 4px; }
@@ -2123,7 +2124,7 @@ function renderList(proj) {
       ${c.createdBy  ? `<td style="font-size:12px;color:#6B7280;">${task.createdBy ? esc(task.createdBy) : '—'}</td>` : ''}
       ${c.createdAt  ? `<td style="font-size:12px;color:#6B7280;white-space:nowrap;">${task.createdAt ? (d=>{const dt=new Date(d);return dt.getFullYear()+'/'+String(dt.getMonth()+1).padStart(2,'0')+'/'+String(dt.getDate()).padStart(2,'0')+' '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0');})(task.createdAt) : '—'}</td>` : ''}
       <td>
-        ${task.memo ? `<span style="font-size:13px;color:#6B7280;white-space:pre-wrap;word-break:break-word;line-height:1.4;">${esc(task.memo)}</span>` : ''}
+        ${task.memo ? `<div class="memo-preview-panel" style="font-size:12px;padding:0;border:none;background:transparent;max-width:320px;">${marked.parse(task.memo)}</div>` : ''}
       </td>
       <td>
         <div style="display:flex;gap:3px;">
@@ -2420,7 +2421,6 @@ function showTaskNameTooltip(e,taskId){
   if(task.assignee)lines.push('担当: '+task.assignee);
   lines.push(fmtDate(task.startDate)+' – '+fmtDate(task.endDate));
   lines.push('進捗: '+task.progress+'%');
-  if(task.memo)lines.push('\n'+task.memo);
   const el=document.getElementById('task-name-tooltip');
   el.textContent=lines.join('\n');
   el.style.display='block';
