@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Team Gantt Chart</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -36,7 +37,7 @@
     .logo { font-size:18px; font-weight:800; background:linear-gradient(135deg,#1877F2 0%,#1565C0 100%); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
     .user-chip { display:flex; align-items:center; gap:7px; padding:6px 14px; background:var(--primary-light); border-radius:20px; position:relative; cursor:pointer; user-select:none; }
     .user-chip span { font-size:13px; font-weight:600; color:var(--primary); }
-    .user-chip-menu { display:none; position:absolute; top:calc(100% + 6px); right:0; background:white; border:1px solid var(--border); border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,.13); min-width:190px; z-index:500; overflow:hidden; }
+    .user-chip-menu { display:none; position:absolute; top:100%; right:0; background:white; border:1px solid var(--border); border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,.13); min-width:190px; z-index:500; overflow:hidden; padding-top:6px; }
     .user-chip:hover .user-chip-menu { display:block; }
     .user-chip-menu-item { display:flex; align-items:center; gap:9px; padding:10px 16px; font-size:13px; font-weight:500; color:var(--text); cursor:pointer; transition:background .12s; white-space:nowrap; }
     .user-chip-menu-item:hover { background:var(--primary-light); color:var(--primary); }
@@ -116,7 +117,23 @@
     .form-label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
     .form-input { width:100%; padding:10px 13px; border:1.5px solid var(--border); border-radius:9px; font-size:14px; outline:none; transition:border-color .2s,box-shadow .2s; font-family:inherit; color:var(--text); }
     .form-input:focus { border-color:var(--primary); box-shadow:0 0 0 3px rgba(79,70,229,.1); }
-    .memo-textarea { resize:vertical; min-height:80px; line-height:1.5; }
+    .memo-textarea { resize:none; min-height:80px; line-height:1.5; font-family:'Courier New',Courier,monospace; font-size:13px; }
+    .memo-editor-wrap { display:grid; grid-template-columns:1fr 1fr; gap:10px; flex:1; min-height:240px; }
+    .memo-preview-panel { border:1.5px solid var(--border); border-radius:9px; padding:10px 13px; font-size:14px; line-height:1.7; overflow-y:auto; min-height:240px; background:#FAFBFF; color:var(--text); }
+    .memo-preview-panel h1,.memo-preview-panel h2,.memo-preview-panel h3 { font-weight:700; margin:8px 0 4px; }
+    .memo-preview-panel h1 { font-size:18px; } .memo-preview-panel h2 { font-size:16px; } .memo-preview-panel h3 { font-size:14px; }
+    .memo-preview-panel p { margin:4px 0; }
+    .memo-preview-panel ul,.memo-preview-panel ol { padding-left:20px; margin:4px 0; }
+    .memo-preview-panel li { margin:2px 0; }
+    .memo-preview-panel code { background:#F3F4F6; border-radius:4px; padding:1px 5px; font-family:'Courier New',monospace; font-size:12px; }
+    .memo-preview-panel pre { background:#F3F4F6; border-radius:7px; padding:10px 12px; overflow-x:auto; margin:6px 0; }
+    .memo-preview-panel pre code { background:none; padding:0; }
+    .memo-preview-panel blockquote { border-left:3px solid var(--border); margin:4px 0; padding-left:10px; color:#6B7280; }
+    .memo-preview-panel a { color:var(--primary); }
+    .memo-preview-panel table { border-collapse:collapse; width:100%; margin:6px 0; font-size:13px; }
+    .memo-preview-panel th,.memo-preview-panel td { border:1px solid var(--border); padding:4px 8px; }
+    .memo-preview-panel th { background:#F3F4F6; font-weight:600; }
+    .memo-preview-empty { color:#9CA3AF; font-size:13px; font-style:italic; }
     .memo-icon { color:var(--primary); font-size:12px; opacity:.75; cursor:pointer; margin-left:4px; vertical-align:middle; }
     .memo-tooltip { position:absolute; background:var(--text); color:#fff; font-size:12px; padding:6px 10px; border-radius:7px; max-width:260px; white-space:pre-wrap; word-break:break-word; z-index:9999; pointer-events:none; line-height:1.4; box-shadow:0 4px 12px rgba(0,0,0,.2); }
     .type-badge-employee { display:inline-block;background:#DCFCE7;color:#166534;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px; }
@@ -320,7 +337,7 @@
 
 <!-- Task Modal -->
 <div id="task-modal" style="display:none" class="modal-overlay" onclick="if(event.target===this)closeTaskModal()">
-  <div class="modal" style="width:780px;">
+  <div class="modal" style="width:1100px;max-width:96vw;">
     <div class="modal-header">
       <span class="modal-title" id="task-modal-title">Add Task</span>
       <button class="btn btn-ghost" onclick="closeTaskModal()">✕</button>
@@ -331,7 +348,7 @@
         <i class="bi bi-diagram-3"></i> Subtask of <span id="parent-badge-name"></span>
       </div>
       <!-- 2-column layout -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start;">
+      <div style="display:grid;grid-template-columns:1fr 2fr;gap:24px;align-items:start;">
         <!-- Left: form fields -->
         <div>
           <div class="form-group">
@@ -370,10 +387,13 @@
             <div class="progress-outer" style="margin-top:4px;"><div class="progress-inner" id="modal-progress-bar" style="width:0%"></div></div>
           </div>
         </div>
-        <!-- Right: memo -->
+        <!-- Right: memo with markdown editor + preview -->
         <div style="display:flex;flex-direction:column;height:100%;">
-          <label class="form-label"><i class="bi bi-sticky"></i> Notes</label>
-          <textarea class="form-input memo-textarea" id="task-memo-input" placeholder="Enter notes or additional information..." style="flex:1;min-height:240px;resize:vertical;"></textarea>
+          <label class="form-label"><i class="bi bi-sticky"></i> Notes <span style="font-size:11px;font-weight:400;color:#9CA3AF;">— Markdown supported</span></label>
+          <div class="memo-editor-wrap">
+            <textarea class="form-input memo-textarea" id="task-memo-input" placeholder="# Heading&#10;**bold**, *italic*&#10;- list item" style="height:100%;" oninput="updateMemoPreview(this.value)"></textarea>
+            <div id="memo-preview" class="memo-preview-panel"><span class="memo-preview-empty">Preview will appear here...</span></div>
+          </div>
         </div>
       </div>
     </div>
@@ -560,6 +580,9 @@ let showOverview          = false;         // 全体概要モード
 let overviewSubView       = 'project';    // 'project' | 'member'
 let overviewMemberFilter  = null;         // null = 全員, string = 特定メンバー名
 let overviewDurationFilter = 'today';      // 'all' | 'today' | 'week'
+let overviewHideCompleted  = false;        // 進捗100%のタスクを非表示
+let overviewHideParents    = false;        // 親タスクを非表示
+let ganttHideCompleted     = false;        // ガント: 完了タスクを非表示
 let currentProjectTasks   = [];           // 選択中プロジェクトのタスクツリー
 let overviewData          = null;         // Overview専用データ（/api/overview から取得）
 let projectMemberFilter   = null;          // プロジェクト内担当者フィルター
@@ -704,6 +727,9 @@ function setDurationFilter(val) {
   overviewDurationFilter = val;
   renderOverviewPage();
 }
+function toggleHideCompleted()     { overviewHideCompleted = !overviewHideCompleted; renderOverviewPage(); }
+function toggleHideParents()       { overviewHideParents   = !overviewHideParents;   renderOverviewPage(); }
+function toggleGanttHideCompleted(){ ganttHideCompleted    = !ganttHideCompleted;    renderMain(); }
 function getWeekRange() {
   const today = toDateStr(new Date());
   const d = new Date(today + 'T00:00:00');
@@ -840,18 +866,19 @@ async function saveProject() {
   const memo = document.getElementById('project-memo-input').value.trim();
   const visibility = document.querySelector('input[name="proj-visibility"]:checked')?.value || 'all';
 
+  const targetId = editingProjectId;
   closeProjectModal();
 
-  if (editingProjectId) {
+  if (targetId) {
     // ローカル state を先に更新してUIをすぐ反映
     const data = loadData();
-    const p = data.projects.find(p => p.id === editingProjectId);
+    const p = data.projects.find(p => p.id === targetId);
     if (p) { p.name = name; p.color = selectedProjectColor; p.memo = memo; p.visibility = visibility; }
     appData = data;
     renderAll();
     // サーバーは対象プロジェクトのみ更新（他ユーザーの変更を上書きしない）
     try {
-      await fetch(`/api/projects/${editingProjectId}`, {
+      await fetch(`/api/projects/${targetId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
         body: JSON.stringify({ name, color: selectedProjectColor, memo, visibility })
@@ -995,6 +1022,16 @@ async function selectProject(id) {
 // ================================================================
 // Task CRUD
 // ================================================================
+function updateMemoPreview(text) {
+  const preview = document.getElementById('memo-preview');
+  if (!preview) return;
+  if (text && text.trim()) {
+    preview.innerHTML = marked.parse(text);
+  } else {
+    preview.innerHTML = '<span class="memo-preview-empty">Preview will appear here...</span>';
+  }
+}
+
 function openTaskModal(taskId=null, parentId=null) {
   editingTaskId   = taskId;
   currentParentId = parentId;
@@ -1043,7 +1080,9 @@ function openTaskModal(taskId=null, parentId=null) {
   assigneeSel.innerHTML = '<option value="">— Unassigned —</option>' +
     userList.map(u => `<option value="${u.username}">${u.username}${u.user_type==='partner'?' (Partner)':''}</option>`).join('');
   assigneeSel.value = task ? (task.assignee||'') : currentUser;
-  document.getElementById('task-memo-input').value = task ? (task.memo||'') : '';
+  const memoVal = task ? (task.memo||'') : '';
+  document.getElementById('task-memo-input').value = memoVal;
+  updateMemoPreview(memoVal);
 
   // Default dates: parent's dates if adding child, else today/+7
   const today = toDateStr(new Date());
@@ -1237,7 +1276,6 @@ function renderSidebar() {
         <div class="project-dot" style="background:${p.color}"></div>
         <span class="project-name">${esc(p.name)}</span>
         ${p.visibility==='employee_only' ? `<i class="bi bi-lock-fill" style="font-size:10px;color:#9CA3AF;" title="Employees Only"></i>` : ''}
-        ${p.memo ? `<i class="bi bi-sticky-fill memo-icon" title="${esc(p.memo)}"></i>` : ''}
         <div class="project-actions" onclick="event.stopPropagation()">
           <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="openProjectModal('${p.id}')" title="Edit"><i class="bi bi-pencil-fill"></i></button>
           <button class="btn btn-ghost" style="padding:2px 5px;font-size:11px;" onclick="archiveProject('${p.id}')" title="Archive"><i class="bi bi-archive-fill"></i></button>
@@ -1345,15 +1383,19 @@ function renderMain() {
   const allAssignees = [...new Set(flattenAll(proj.tasks).map(t => t.assignee).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'ja'));
   const filterBar = document.getElementById('project-filter-bar');
-  if (allAssignees.length) {
+  const hideCompletedBtn = currentView==='gantt'
+    ? `<button onclick="toggleGanttHideCompleted()" style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;border:1.5px solid ${ganttHideCompleted?'var(--primary)':'var(--border)'};background:${ganttHideCompleted?'var(--primary-light)':'white'};color:${ganttHideCompleted?'var(--primary)':'var(--text-secondary)'};" title="Hide completed tasks"><i class="bi bi-check-circle-fill"></i> Hide completed</button>`
+    : '';
+  if (allAssignees.length || currentView==='gantt') {
     filterBar.innerHTML = `
       <div style="padding:8px 16px;border-bottom:1px solid #EFEFEF;background:#F9FAFB;display:flex;align-items:center;gap:8px;">
-        <span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Assignee:</span>
+        ${allAssignees.length ? `<span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Assignee:</span>
         <select onchange="setProjectMemberFilter(this.value)"
                 style="font-size:13px;padding:4px 10px;border:1.5px solid var(--border);border-radius:8px;background:white;color:var(--text);cursor:pointer;outline:none;min-width:180px;font-weight:500;">
           <option value="" ${!projectMemberFilter?'selected':''}>All Members</option>
           ${allAssignees.map(n => `<option value="${esc(n)}" ${projectMemberFilter===n?'selected':''}>${esc(n)}</option>`).join('')}
-        </select>
+        </select>` : ''}
+        ${hideCompletedBtn}
       </div>`;
   }
 
@@ -1409,15 +1451,18 @@ function renderOverviewPage() {
     .sort((a,b) => a.localeCompare(b, 'ja'));
   if (memberMap['Unassigned']) allMemberNames.push('Unassigned');
 
-  const filterPillsHTML = allMemberNames.length ? `
-    <div style="padding:8px 16px;border-bottom:1px solid #EFEFEF;background:#F9FAFB;display:flex;align-items:center;gap:8px;">
-      <span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Assignee:</span>
-      <select onchange="setMemberFilter(this.value||null)"
+  const btnStyle = (active) => `font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;border:1.5px solid ${active?'var(--primary)':'var(--border)'};background:${active?'var(--primary-light)':'white'};color:${active?'var(--primary)':'var(--text-secondary)'};`;
+  const filterPillsHTML = `
+    <div style="padding:8px 16px;border-bottom:1px solid #EFEFEF;background:#F9FAFB;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Filter:</span>
+      ${allMemberNames.length ? `<select onchange="setMemberFilter(this.value||null)"
               style="font-size:13px;padding:4px 10px;border:1.5px solid var(--border);border-radius:8px;background:white;color:var(--text);cursor:pointer;outline:none;min-width:180px;font-weight:500;">
         <option value="" ${overviewMemberFilter===null?'selected':''}>All Members</option>
         ${allMemberNames.map(name => `<option value="${esc(name)}" ${overviewMemberFilter===name?'selected':''}>${esc(name)}</option>`).join('')}
-      </select>
-    </div>` : '';
+      </select>` : ''}
+      <button onclick="toggleHideCompleted()" style="${btnStyle(overviewHideCompleted)}"><i class="bi bi-check-circle-fill"></i> Hide Completed</button>
+      <button onclick="toggleHideParents()" style="${btnStyle(overviewHideParents)}"><i class="bi bi-diagram-3-fill"></i> Hide Parent Tasks</button>
+    </div>`;
 
   const ovTabsHTML = `
     <div style="display:flex;gap:3px;background:var(--bg);border-radius:9px;padding:3px;">
@@ -1561,7 +1606,9 @@ function renderOverviewPage() {
 
     // ---- Individual task rows ----
     const allProjTasks = filteredTasks ? filteredTasks : flattenAll(proj.tasks);
-    const tasks = applyDurationFilter(allProjTasks);
+    let tasks = applyDurationFilter(allProjTasks);
+    if (overviewHideCompleted) tasks = tasks.filter(t => t.progress < 100);
+    if (overviewHideParents)   tasks = tasks.filter(t => !t.children || !t.children.length);
     if (!tasks.length) return '';
     const taskRowsHTML = tasks.map(task => {
       const startOff = diffDays(globalMin, task.startDate);
@@ -1912,9 +1959,12 @@ function renderGantt(proj) {
     if (task.children) return task.children.some(c => taskHasMatch(c));
     return false;
   }
-  const rows = projectMemberFilter
+  let rows = projectMemberFilter
     ? allRows.filter(({ task, depth }) => depth === 0 ? taskHasMatch(task) : task.assignee === projectMemberFilter)
     : allRows;
+  if (ganttHideCompleted) {
+    rows = rows.filter(({ task, depth }) => (depth === 0 ? effectiveProgress(task) : task.progress) < 100);
+  }
 
   const rowsHTML = rows.map(({ task, depth, parentId })=>{
     const prog     = depth===0 ? effectiveProgress(task) : task.progress;
@@ -1967,7 +2017,7 @@ function renderGantt(proj) {
             : `<div style="width:18px;flex-shrink:0;"></div>`
           }
           <div style="flex:1;min-width:0;">
-            <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};" onmouseenter="showTaskNameTooltip(event,'${task.id}')" onmousemove="positionTaskNameTooltip(event)" onmouseleave="hideTaskNameTooltip()"><span style="font-size:10px;font-weight:600;color:#9CA3AF;background:#F3F4F6;padding:1px 5px;border-radius:4px;margin-right:4px;">#${task.id}</span>${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</div>
+            <div style="font-size:${depth===0?13:12}px;font-weight:${depth===0?600:500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${depth===0?'var(--text)':'#374151'};" onmouseenter="showTaskNameTooltip(event,'${task.id}')" onmousemove="positionTaskNameTooltip(event)" onmouseleave="hideTaskNameTooltip()"><span style="font-size:10px;font-weight:600;color:#9CA3AF;background:#F3F4F6;padding:1px 5px;border-radius:4px;margin-right:4px;">#${task.id}</span>${esc(task.name)}</div>
             <div style="display:flex;align-items:center;gap:6px;margin-top:1px;">
               ${task.assignee?`<span style="font-size:10px;color:#9CA3AF;">${esc(task.assignee)}</span>`:''}
               <span style="font-size:10px;color:#B0B4BE;">${fmtDate(task.startDate)}–${fmtDate(task.endDate)}</span>
@@ -2060,7 +2110,7 @@ function renderList(proj) {
           ${hasChildren ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>` : '<div style="width:18px;"></div>'}
           <div style="width:4px;height:${isChild?26:32}px;border-radius:2px;background:${task.color};flex-shrink:0;"></div>
           <span style="font-size:10px;font-weight:600;color:#9CA3AF;background:#F3F4F6;padding:1px 5px;border-radius:4px;flex-shrink:0;">#${task.id}</span>
-          <span style="font-weight:${isChild?500:600};font-size:${isChild?12:13}px;">${esc(task.name)}${task.memo?`<i class="bi bi-sticky-fill memo-icon" title="${esc(task.memo)}"></i>`:''}</span>
+          <span style="font-weight:${isChild?500:600};font-size:${isChild?12:13}px;">${esc(task.name)}</span>
           ${hasChildren?`<span style="font-size:10px;color:#9CA3AF;background:#F3F4F6;padding:1px 6px;border-radius:10px;">${task.children.length} sub</span>`:''}
         </div>
       </td>
