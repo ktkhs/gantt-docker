@@ -371,11 +371,11 @@
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Start Date <span style="color:#EF4444">*</span></label>
-              <input class="form-input" type="date" id="task-start-input">
+              <input class="form-input" type="date" id="task-start-input" onpaste="handleDatePaste(event,this)">
             </div>
             <div class="form-group">
               <label class="form-label">End Date <span style="color:#EF4444">*</span></label>
-              <input class="form-input" type="date" id="task-end-input">
+              <input class="form-input" type="date" id="task-end-input" onpaste="handleDatePaste(event,this)">
             </div>
           </div>
           <div class="form-group">
@@ -587,6 +587,7 @@ let ganttHideCompleted     = false;        // ガント: 完了タスクを非�
 let currentProjectTasks   = [];           // 選択中プロジェクトのタスクツリー
 let overviewData          = null;         // Overview専用データ（/api/overview から取得）
 let projectMemberFilter   = null;          // プロジェクト内担当者フィルター
+let ganttSortMode         = null;          // null | 'startDate' | 'name'
 let summaryCardsOpen      = false;         // サマリーカードの開閉状態
 // List view optional columns (false = hidden by default)
 let listColumns = { start:false, end:false, days:false, progress:false, status:false, createdBy:false, createdAt:false };
@@ -754,6 +755,10 @@ function setProjectMemberFilter(name) {
   projectMemberFilter = name || null;
   renderMain();
 }
+function setGanttSortMode(mode) {
+  ganttSortMode = mode || null;
+  renderMain();
+}
 function toggleSummaryCards() {
   summaryCardsOpen = !summaryCardsOpen;
   const cards = document.getElementById('summary-cards');
@@ -830,11 +835,16 @@ function countAllTasks(tasks) {
   return n;
 }
 
-// Build flat row list with depth and parentId info (sorted by startDate at each level)
+// Build flat row list with depth and parentId info (in sort_order from server, or sorted by ganttSortMode)
 function buildRows(tasks, depth=0, parentId=null) {
   const rows = [];
-  const sorted = [...tasks].sort((a,b) => a.startDate.localeCompare(b.startDate));
-  sorted.forEach(task=>{
+  let ordered = tasks;
+  if (ganttSortMode === 'startDate') {
+    ordered = [...tasks].sort((a,b) => (a.startDate||'').localeCompare(b.startDate||''));
+  } else if (ganttSortMode === 'name') {
+    ordered = [...tasks].sort((a,b) => (a.name||'').localeCompare(b.name||'', 'ja'));
+  }
+  ordered.forEach(task=>{
     rows.push({ task, depth, parentId });
     if (task.children && task.children.length && !collapsedTasks.has(task.id)) {
       rows.push(...buildRows(task.children, depth+1, task.id));
@@ -1012,6 +1022,7 @@ function toggleArchiveSection() {
 async function selectProject(id) {
   currentProjectId = id;
   projectMemberFilter = null;
+  ganttSortMode = null;
   if (showOverview) {
     showOverview = false;
     document.getElementById('overview-btn').classList.remove('active');
@@ -1387,18 +1398,22 @@ function renderMain() {
   const hideCompletedBtn = currentView==='gantt'
     ? `<button onclick="toggleGanttHideCompleted()" style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;border:1.5px solid ${ganttHideCompleted?'var(--primary)':'var(--border)'};background:${ganttHideCompleted?'var(--primary-light)':'white'};color:${ganttHideCompleted?'var(--primary)':'var(--text-secondary)'};" title="Hide completed tasks"><i class="bi bi-check-circle-fill"></i> Hide completed</button>`
     : '';
-  if (allAssignees.length || currentView==='gantt') {
-    filterBar.innerHTML = `
-      <div style="padding:8px 16px;border-bottom:1px solid #EFEFEF;background:#F9FAFB;display:flex;align-items:center;gap:8px;">
-        ${allAssignees.length ? `<span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Assignee:</span>
-        <select onchange="setProjectMemberFilter(this.value)"
-                style="font-size:13px;padding:4px 10px;border:1.5px solid var(--border);border-radius:8px;background:white;color:var(--text);cursor:pointer;outline:none;min-width:180px;font-weight:500;">
-          <option value="" ${!projectMemberFilter?'selected':''}>All Members</option>
-          ${allAssignees.map(n => `<option value="${esc(n)}" ${projectMemberFilter===n?'selected':''}>${esc(n)}</option>`).join('')}
-        </select>` : ''}
-        ${hideCompletedBtn}
-      </div>`;
-  }
+  filterBar.innerHTML = `
+    <div style="padding:8px 16px;border-bottom:1px solid #EFEFEF;background:#F9FAFB;display:flex;align-items:center;gap:8px;">
+      ${allAssignees.length ? `<span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;"><i class="bi bi-funnel-fill"></i> Assignee:</span>
+      <select onchange="setProjectMemberFilter(this.value)"
+              style="font-size:13px;padding:4px 10px;border:1.5px solid var(--border);border-radius:8px;background:white;color:var(--text);cursor:pointer;outline:none;min-width:180px;font-weight:500;">
+        <option value="" ${!projectMemberFilter?'selected':''}>All Members</option>
+        ${allAssignees.map(n => `<option value="${esc(n)}" ${projectMemberFilter===n?'selected':''}>${esc(n)}</option>`).join('')}
+      </select>` : ''}
+      <span style="font-size:11px;color:#9CA3AF;font-weight:700;flex-shrink:0;${allAssignees.length?'margin-left:4px;':''}"><i class="bi bi-arrow-down-up"></i> Sort:</span>
+      <select onchange="setGanttSortMode(this.value)" style="font-size:13px;padding:4px 10px;border:1.5px solid ${ganttSortMode?'var(--primary)':'var(--border)'};border-radius:8px;background:${ganttSortMode?'var(--primary-light)':'white'};color:${ganttSortMode?'var(--primary)':'var(--text)'};cursor:pointer;outline:none;font-weight:500;">
+        <option value="" ${!ganttSortMode?'selected':''}>Default order</option>
+        <option value="startDate" ${ganttSortMode==='startDate'?'selected':''}>Start date</option>
+        <option value="name" ${ganttSortMode==='name'?'selected':''}>Task name</option>
+      </select>
+      ${hideCompletedBtn}
+    </div>`;
 
   currentView==='gantt' ? renderGantt(proj) : renderList(proj);
 }
@@ -1948,8 +1963,8 @@ function renderGantt(proj) {
   const todayX   = todayOff>=0&&todayOff<totalDays ? todayOff*COL_W+COL_W/2 : -1;
 
   const dateHdr = dates.map(d=>{
-    const wknd = isWeekend(d), isToday = d===todayStr;
-    return `<div style="width:${COL_W}px;flex-shrink:0;text-align:center;padding:5px 0;font-size:10px;font-weight:${isToday?800:400};color:${isToday?'#EF4444':wknd?'#9CA3AF':'#9CA3AF'};border-right:1px solid #F0F0F0;background:${isToday?'rgba(239,68,68,.06)':wknd?'#FCFCFC':''};">${parseInt(d.slice(8))}</div>`;
+    const wknd = isWeekend(d), isToday = d===todayStr, hday = !wknd && isHoliday(d);
+    return `<div style="width:${COL_W}px;flex-shrink:0;text-align:center;padding:5px 0;font-size:10px;font-weight:${isToday?800:400};color:${isToday?'#EF4444':wknd?'#9CA3AF':hday?'#EF4444':'#9CA3AF'};border-right:1px solid #F0F0F0;background:${isToday?'rgba(239,68,68,.06)':wknd?'#FCFCFC':hday?'rgba(254,202,202,.3)':''};">${parseInt(d.slice(8))}</div>`;
   }).join('');
 
   // Build flat rows with depth (filter applied)
@@ -1990,8 +2005,8 @@ function renderGantt(proj) {
       : '';
 
     const bgCols = dates.map(d=>{
-      const wknd=isWeekend(d), isToday=d===todayStr;
-      return `<div style="width:${COL_W}px;flex-shrink:0;height:100%;background:${isToday?'rgba(239,68,68,.04)':wknd?'rgba(0,0,0,.015)':''};border-right:1px solid ${isToday?'rgba(239,68,68,.2)':'#F5F5F5'};"></div>`;
+      const wknd=isWeekend(d), isToday=d===todayStr, hday=!wknd&&isHoliday(d);
+      return `<div style="width:${COL_W}px;flex-shrink:0;height:100%;background:${isToday?'rgba(239,68,68,.04)':wknd?'rgba(0,0,0,.015)':hday?'rgba(239,68,68,.03)':''};border-right:1px solid ${isToday?'rgba(239,68,68,.2)':'#F5F5F5'};"></div>`;
     }).join('');
 
     // Summary bar for parent tasks with children: show a thin bracket bar
@@ -2011,7 +2026,7 @@ function renderGantt(proj) {
         <div style="position:sticky;left:0;z-index:7;background:${depth===0?'white':'#FAFBFD'};width:${INFO_W}px;flex-shrink:0;border-right:1px solid #EFEFEF;box-shadow:2px 0 4px rgba(0,0,0,.04);padding:${depth===0?'8px':'6px'} 8px;display:flex;align-items:center;gap:6px;padding-left:${8+indentPx}px;">
           ${depth===0
             ? `<div class="drag-handle" onmousedown="onRowMouseDown(event,'${task.id}')" title="Drag to reorder">⠿</div>`
-            : `<div class="drag-handle" onmousedown="onChildRowMouseDown(event,'${task.id}')" title="Drag to make top-level" style="opacity:.4;">⠿</div>`
+            : `<div class="drag-handle" onmousedown="onChildRowMouseDown(event,'${task.id}')" title="Drag to reorder">⠿</div>`
           }
           ${hasChildren
             ? `<button class="collapse-btn" onclick="toggleCollapse('${task.id}')" title="${isCollapsed?'Expand':'Collapse'}"><i class="bi ${isCollapsed?'bi-chevron-right':'bi-chevron-down'}"></i></button>`
@@ -2232,10 +2247,13 @@ function onBarMouseDown(e, taskId, type) {
 function onChildRowMouseDown(e, taskId) {
   if (dragState) return;
   e.preventDefault(); e.stopPropagation();
+  const parentId = findParentId(currentProjectTasks, taskId);
+  const parentTask = parentId ? findTask(currentProjectTasks, parentId) : null;
+  const siblings = parentTask ? (parentTask.children || []) : [];
   const allRows = [...document.querySelectorAll('[data-row-id]')];
-  const topLevelRows = allRows.filter(r => currentProjectTasks.some(t => t.id === r.dataset.rowId));
-  if (!topLevelRows.length) return;
-  const rows = topLevelRows.map(r => { const rect = r.getBoundingClientRect(); return { el:r, id:r.dataset.rowId, rect }; });
+  const siblingRows = allRows.filter(r => siblings.some(s => s.id === r.dataset.rowId));
+  if (!siblingRows.length) return;
+  const rows = siblingRows.map(r => { const rect = r.getBoundingClientRect(); return { el:r, id:r.dataset.rowId, midY:rect.top+rect.height/2, rect }; });
   const ghost = document.getElementById('drag-ghost');
   const taskName = allRows.find(r => r.dataset.rowId === taskId)?.dataset.taskName || '';
   ghost.innerHTML = '<i class="bi bi-grip-vertical"></i> ' + taskName;
@@ -2243,7 +2261,7 @@ function onChildRowMouseDown(e, taskId) {
   ghost.style.top = (e.clientY-18)+'px'; ghost.style.left = (e.clientX+12)+'px';
   document.body.classList.add('dragging-active');
   document.body.style.cursor = 'grabbing';
-  dragState = { type:'reparent', taskId, rows, startY:e.clientY, targetIndex:null, dropMode:null, dropTargetId:null };
+  dragState = { type:'child-reorder', taskId, rows, parentId, siblings, startY:e.clientY, targetIndex:null, dropMode:null, dropTargetId:null };
 }
 
 function onRowMouseDown(e, taskId) {
@@ -2282,7 +2300,7 @@ document.addEventListener('mousemove', function(e) {
       dragState.currentDeltaDays = Math.round((newW-dragState.originalWidth)/ganttMeta.COL_W);
       showTooltip(e, `End: ${fmtDateFull(addDays(dragState.originalEndDate,dragState.currentDeltaDays))}`);
     }
-  } else if (type==='reorder'||type==='reparent') {
+  } else if (type==='reorder'||type==='reparent'||type==='child-reorder') {
     const ghost=document.getElementById('drag-ghost');
     ghost.style.top=(e.clientY-18)+'px'; ghost.style.left=(e.clientX+12)+'px';
     const rows=dragState.rows;
@@ -2299,7 +2317,7 @@ document.addEventListener('mousemove', function(e) {
       const row=rows[overIdx];
       const h=row.rect.bottom-row.rect.top;
       const relY=e.clientY-row.rect.top;
-      const zone=relY<h*0.3?'top':relY>h*0.7?'bottom':'middle';
+      const zone=type==='child-reorder'?(relY<h*0.5?'top':'bottom'):(relY<h*0.3?'top':relY>h*0.7?'bottom':'middle');
       if(zone==='middle'){
         // 子チケット化モード
         dragState.dropMode='child'; dragState.dropTargetId=row.id; dragState.targetIndex=null;
@@ -2326,6 +2344,7 @@ document.addEventListener('mousemove', function(e) {
       else if(ti>=rows.length){const rf=rows[rows.length-1].rect;ind.style.top=(rf.bottom-1)+'px';ind.style.left=rf.left+'px';ind.style.width=rf.width+'px';}
       else{const p=rows[ti-1].rect,c=rows[ti].rect;ind.style.top=((p.bottom+c.top)/2-1)+'px';ind.style.left=p.left+'px';ind.style.width=p.width+'px';}
     }
+    if(type==='child-reorder'&&dragState.parentId){const pEl=document.querySelector(`[data-row-id="${dragState.parentId}"]`);if(pEl){pEl.style.outline='';const pr=pEl.getBoundingClientRect();if(e.clientY>=pr.top&&e.clientY<=pr.bottom){dragState.dropMode='promote';dragState.targetIndex=null;dragState.dropTargetId=null;ind.style.display='none';pEl.style.outline='2px dashed #F59E0B';pEl.style.outlineOffset='-2px';}}}
   }
 });
 
@@ -2406,6 +2425,34 @@ document.addEventListener('mouseup', function(e) {
         renderMain();
       }
     }
+  } else if (type==='child-reorder') {
+    document.getElementById('drag-ghost').style.display='none';
+    document.getElementById('drag-indicator').style.display='none';
+    dragState.rows.forEach(r=>{ r.el.style.opacity=''; r.el.style.outline=''; });
+    if(dragState.parentId){const pEl=document.querySelector(`[data-row-id="${dragState.parentId}"]`);if(pEl){pEl.style.outline='';pEl.style.outlineOffset='';}}
+    if(dragState.dropMode==='promote'){
+      fetch(`/api/tasks/${dragState.taskId}/parent`,{
+        method:'PUT',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+        body:JSON.stringify({parentId:null})
+      }).then(()=>refreshCurrentProjectTasks().then(()=>renderMain()))
+        .catch(e=>console.warn('[promote-toplevel]',e));
+    } else if(dragState.dropMode==='reorder' && dragState.targetIndex!==null){
+      const siblings=dragState.siblings;
+      const fi=siblings.findIndex(t=>t.id===dragState.taskId);
+      if(fi!==-1){
+        const[t]=siblings.splice(fi,1);
+        let ti=dragState.targetIndex; if(fi<ti)ti--;
+        siblings.splice(ti,0,t);
+        const orderedIds=siblings.map(t=>t.id);
+        fetch(`/api/projects/${currentProjectId}/tasks/reorder`,{
+          method:'PUT',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
+          body:JSON.stringify({orderedIds})
+        }).catch(e=>console.warn('[child-reorder]',e));
+        renderMain();
+      }
+    }
   } else {
     if(dragState.barEl){dragState.barEl.style.opacity='';dragState.barEl.style.zIndex='';dragState.barEl.style.boxShadow='';}
   }
@@ -2454,9 +2501,32 @@ function pickColor(containerId, color, kind) {
 // Date helpers
 // ================================================================
 function toDateStr(d){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
+function parseDateInput(str){
+  if(!str)return null;
+  str=str.trim();
+  let m;
+  // YYYY-MM-DD or YYYY/MM/DD
+  m=str.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  if(m){const d=new Date(+m[1],+m[2]-1,+m[3]);if(!isNaN(d)&&d.getFullYear()===+m[1])return toDateStr(d);}
+  // MM/DD/YYYY or MM-DD-YYYY
+  m=str.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+  if(m){const d=new Date(+m[3],+m[1]-1,+m[2]);if(!isNaN(d)&&d.getFullYear()===+m[3])return toDateStr(d);}
+  // YYYY年M月D日
+  m=str.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日?$/);
+  if(m){const d=new Date(+m[1],+m[2]-1,+m[3]);if(!isNaN(d)&&d.getFullYear()===+m[1])return toDateStr(d);}
+  return null;
+}
+function handleDatePaste(e,input){
+  e.preventDefault();
+  const text=(e.clipboardData||window.clipboardData).getData('text');
+  const parsed=parseDateInput(text);
+  if(parsed)input.value=parsed;
+}
 function addDays(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return toDateStr(d);}
 function diffDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);}
 function isWeekend(s){const d=new Date(s+'T00:00:00');return d.getDay()===0||d.getDay()===6;}
+const JAPAN_HOLIDAYS=new Set(['2023-01-01','2023-01-02','2023-01-09','2023-02-11','2023-02-23','2023-03-21','2023-04-29','2023-05-03','2023-05-04','2023-05-05','2023-07-17','2023-08-11','2023-09-18','2023-09-23','2023-10-09','2023-11-03','2023-11-23','2024-01-01','2024-01-08','2024-02-11','2024-02-12','2024-02-23','2024-03-20','2024-04-29','2024-05-03','2024-05-04','2024-05-05','2024-05-06','2024-07-15','2024-08-11','2024-08-12','2024-09-16','2024-09-22','2024-10-14','2024-11-03','2024-11-04','2024-11-23','2025-01-01','2025-01-13','2025-02-11','2025-02-23','2025-02-24','2025-03-20','2025-04-29','2025-05-03','2025-05-04','2025-05-05','2025-05-06','2025-07-21','2025-08-11','2025-09-15','2025-09-23','2025-10-13','2025-11-03','2025-11-23','2025-11-24','2026-01-01','2026-01-12','2026-02-11','2026-02-23','2026-03-20','2026-04-29','2026-05-03','2026-05-04','2026-05-05','2026-05-06','2026-07-20','2026-08-11','2026-09-21','2026-09-23','2026-10-12','2026-11-03','2026-11-23','2027-01-01','2027-01-11','2027-02-11','2027-02-23','2027-03-21','2027-03-22','2027-04-29','2027-05-03','2027-05-04','2027-05-05','2027-07-19','2027-08-11','2027-09-20','2027-09-23','2027-10-11','2027-11-03','2027-11-23']);
+function isHoliday(s){return JAPAN_HOLIDAYS.has(s);}
 function fmtMonth(s){const d=new Date(s+'T00:00:00');const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return `${months[d.getMonth()]} ${d.getFullYear()}`;}
 function fmtDate(s){if(!s)return'';const d=new Date(s+'T00:00:00');return `${d.getMonth()+1}/${d.getDate()}`;}
 function fmtDateFull(s){if(!s)return'';const d=new Date(s+'T00:00:00');const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return `${months[d.getMonth()]} ${d.getDate()}`;}
